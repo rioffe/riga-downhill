@@ -29,3 +29,6 @@ Everything is in `index.html` (no build step). Serve the folder with `python3 -m
 - `index.html?race&auto&sim=600` skips the garage, puts your kart on autopilot and fast-forwards 600 frames.
 
 The original idea is in [setting.md](setting.md).
+
+## License
+[MIT](LICENSE). Three.js (MIT) and the Google Fonts the page loads (SIL OFL) keep their own licences.
