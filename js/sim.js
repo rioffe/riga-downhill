@@ -12,24 +12,24 @@ function vnoise(x, y) {
 }
 
 const WHEELBASE = {
-  short:  { label: 'Short',  L: 0.95, rate: 9.0, wobble: 1.6, hint: 'Turns on a kopek. Shimmies like mad at speed.' },
-  medium: { label: 'Medium', L: 1.15, rate: 7.5, wobble: 1.0, hint: 'One sheet of plywood, cut down the middle. Honest.' },
-  long:   { label: 'Long',   L: 1.40, rate: 6.0, wobble: 0.5, hint: 'Steady as a tram. Needs room to turn.' },
+  short:  { L: 0.95, rate: 9.0, wobble: 1.6 },
+  medium: { L: 1.15, rate: 7.5, wobble: 1.0 },
+  long:   { L: 1.40, rate: 6.0, wobble: 0.5 },
 };
 const BEARINGS = {
-  small:  { label: 'Small',  r: 0.070, roll: 0.024, mu: 0.72, hint: 'From a bicycle hub. Grippy, but they grind.' },
-  medium: { label: 'Medium', r: 0.090, roll: 0.017, mu: 0.64, hint: 'Swapped for a stack of stamps. Good all round.' },
-  large:  { label: 'Large',  r: 0.115, roll: 0.011, mu: 0.56, hint: "From someone's dad at the tractor factory. Fast, slippery." },
+  small:  { r: 0.070, roll: 0.024, mu: 0.72 },
+  medium: { r: 0.090, roll: 0.017, mu: 0.64 },
+  large:  { r: 0.115, roll: 0.011, mu: 0.56 },
 };
 const BALLAST = {
-  light:   { label: 'None',    drag: 0.0052, steer: 1.10, push: 1.15, hint: 'Light and twitchy. Easy to push off.' },
-  sandbag: { label: 'Sandbag', drag: 0.0044, steer: 1.00, push: 1.00, hint: 'A sack from the sandpit, tied under the seat.' },
-  brick:   { label: 'Bricks',  drag: 0.0037, steer: 0.85, push: 0.80, hint: 'Four bricks. Heavy to push, flies downhill.' },
+  light:   { drag: 0.0052, steer: 1.10, push: 1.15 },
+  sandbag: { drag: 0.0044, steer: 1.00, push: 1.00 },
+  brick:   { drag: 0.0037, steer: 0.85, push: 0.80 },
 };
 const HILLS = [
-  { id: 'arkadijas', name: 'Arkādijas parks', seed: 27, length: 760, grade: 0.11, curv: 1.35, pines: 0.12, density: 0.55, desc: 'Twisty paths between birches and benches.' },
-  { id: 'meza', name: 'Mežaparks', seed: 11, length: 1100, grade: 0.095, curv: 0.95, pines: 0.75, density: 0.7, desc: 'Long sweeping run through the pines. Fast.' },
-  { id: 'bastejkalns', name: 'Bastejkalns', seed: 2376, length: 480, grade: 0.15, curv: 1.9, pines: 0.08, density: 0.5, desc: 'Short, steep and tight. Hold on to the rope.' },
+  { id: 'arkadijas', name: 'Arkādijas parks', seed: 27, length: 760, grade: 0.11, curv: 1.35, pines: 0.12, density: 0.55 },
+  { id: 'meza', name: 'Mežaparks', seed: 11, length: 1100, grade: 0.095, curv: 0.95, pines: 0.75, density: 0.7 },
+  { id: 'bastejkalns', name: 'Bastejkalns', seed: 2376, length: 480, grade: 0.15, curv: 1.9, pines: 0.08, density: 0.5 },
 ];
 
 function kartStats(cfg) {

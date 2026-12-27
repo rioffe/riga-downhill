@@ -20,9 +20,13 @@ button{font-family:inherit}
 #garage header{padding:20px 22px 6px}
 #garage h1{font:700 30px/1 Oswald,sans-serif;letter-spacing:.02em;margin:0;text-transform:uppercase}
 #garage h1 span{color:var(--accent)}
+#garage header{position:relative}
+.langs{position:absolute;right:22px;top:20px;display:flex;gap:4px}
+.langs button{border:2px solid var(--line);background:var(--paper2);border-radius:6px;padding:5px 7px;font:700 11px Inter,sans-serif;color:var(--muted);cursor:pointer}
+.langs button.on{border-color:var(--ink);background:var(--ink);color:var(--paper)}
 #garage .sub{font-size:13px;color:var(--muted);margin-top:6px}
 .tabs{display:flex;padding:8px 14px 0;border-bottom:1px solid var(--line)}
-.tab{flex:1;border:0;background:none;padding:10px 2px;font:600 13px Inter,sans-serif;color:var(--muted);border-bottom:3px solid transparent;cursor:pointer}
+.tab{flex:1 1 auto;white-space:nowrap;border:0;background:none;padding:10px 2px;font:600 13px Inter,sans-serif;color:var(--muted);border-bottom:3px solid transparent;cursor:pointer}
 .tab b{display:inline-block;width:16px;height:16px;line-height:16px;border-radius:50%;background:var(--line);color:var(--ink);font-size:10px;margin-right:4px}
 .tab.on{color:var(--ink);border-bottom-color:var(--accent)}
 .tab.on b{background:var(--accent);color:#fff}
@@ -108,7 +112,7 @@ input:focus{outline:none;border-color:var(--ink)}
 .res td:last-child{text-align:right;font-variant-numeric:tabular-nums;font-weight:600}
 .res tr.me{background:#fff3c4}
 .res .nk{display:block;font-size:11.5px;color:var(--muted)}
-.sheet .row .btn{flex:1}
+.sheet .row .btn{flex:1;padding:13px 4px;white-space:nowrap}
 
 /* ---------- touch ---------- */
 #touch{position:fixed;inset:auto 0 0 0;height:150px;pointer-events:none}
@@ -119,6 +123,7 @@ input:focus{outline:none;border-color:var(--ink)}
   #garage{top:auto;width:100%;height:60%;box-shadow:0 -10px 40px rgba(0,0,0,.4)}
   #garage header{padding:12px 18px 2px}
   #garage h1{font-size:22px}
+  .langs{right:18px;top:8px}
   #garage .sub{display:none}
   #dragHint{display:none}
   #keys{display:none}
@@ -131,54 +136,56 @@ input:focus{outline:none;border-color:var(--ink)}
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"}}</script>
 </head>
 <body>
+<script type="module">import { writePage } from './js/lang.js'; writePage();</script>
 <canvas id="c"></canvas>
-<div id="loading"><div><h1>Riga <span>Downhill</span></h1><p id="loadMsg">Fetching plywood from behind the shop…</p><div class="bar"><i id="loadBar" style="width:4%"></i></div></div></div>
+<div id="loading"><div><h1>Riga <span>Downhill</span></h1><p id="loadMsg" data-t="loading">Fetching plywood from behind the shop…</p><div class="bar"><i id="loadBar" style="width:4%"></i></div></div></div>
 
 <div id="garage">
   <header>
     <h1>Riga <span>Downhill</span></h1>
-    <div class="sub">Summer 1986. Plywood, bearings, a bit of rope. Build it, paint it, race it.</div>
+    <div class="langs"><button data-lang="en" title="English" lang="en">EN</button><button data-lang="lv" title="Latviešu" lang="lv">LV</button><button data-lang="ru" title="Русский" lang="ru">RU</button></div>
+    <div class="sub" data-t="sub">Summer 1986. Plywood, bearings, a bit of rope. Build it, paint it, race it.</div>
   </header>
   <nav class="tabs" id="tabs"></nav>
   <div class="pane" id="pane"></div>
   <footer>
     <button class="btn" id="nextBtn">Next →</button>
-    <button class="btn primary" id="raceBtn">Race!</button>
+    <button class="btn primary" id="raceBtn" data-t="race">Race!</button>
   </footer>
-  <label class="gfx">Graphics <select data-gfx><option value="auto">Auto</option><option value="high">High</option><option value="medium">Medium</option><option value="low">Low</option></select></label>
-  <div class="legal"><a href="licences.html" target="_blank" rel="noopener">Credits and terms</a></div>
+  <label class="gfx"><span data-t="gfx">Graphics</span> <select data-gfx><option value="auto" data-t="auto">Auto</option><option value="high" data-t="high">High</option><option value="medium" data-t="medium">Medium</option><option value="low" data-t="low">Low</option></select></label>
+  <div class="legal"><a href="licences.html" target="_blank" rel="noopener" data-t="legal">Credits and terms</a></div>
 </div>
-<div id="dragHint">Drag to turn the kart</div>
+<div id="dragHint" data-t="drag">Drag to turn the kart</div>
 
 <div id="hud" class="hidden">
   <div id="hudTL"><div id="pos">P4<small>/4</small></div><div id="clock">0:00.00</div><div id="best"></div></div>
   <canvas id="minimap" width="300" height="300"></canvas>
-  <div id="speedo"><span id="speed">0</span><small>km/h</small><div id="surface">path</div></div>
+  <div id="speedo"><span id="speed">0</span><small data-t="kmh">km/h</small><div id="surface"></div></div>
   <div id="ropeBox">
     <svg viewBox="-70 -30 140 60">
       <g id="axle"><rect x="-46" y="-4" width="92" height="8" rx="2" fill="#c79a5b" stroke="#5a3a1a" stroke-width="1.5"/>
         <rect x="-56" y="-10" width="10" height="20" rx="3" fill="#d9dde2"/><rect x="46" y="-10" width="10" height="20" rx="3" fill="#d9dde2"/></g>
       <path id="ropeL" d="" fill="none" stroke="#e8d7a8" stroke-width="2.5"/><path id="ropeR" d="" fill="none" stroke="#e8d7a8" stroke-width="2.5"/>
     </svg>
-    <div>ROPE</div>
+    <div data-t="rope">ROPE</div>
   </div>
   <div id="banner"><div id="bigMsg"></div><div id="smallMsg"></div></div>
-  <div id="keys"><b>←</b><b>→</b> pull the rope &nbsp; <b>↓</b> drag feet<br><b>Space</b> push start &nbsp; <b>R</b> reset &nbsp; <b>Esc</b> pause</div>
+  <div id="keys" data-t="keys"><b>←</b><b>→</b> pull the rope &nbsp; <b>↓</b> drag feet<br><b>Space</b> push start &nbsp; <b>R</b> reset &nbsp; <b>Esc</b> pause</div>
 </div>
 
-<div id="touch" class="hidden"><button id="tL">◀</button><button id="tR">▶</button><button id="tB">FEET</button><button id="tP">PUSH</button></div>
+<div id="touch" class="hidden"><button id="tL">◀</button><button id="tR">▶</button><button id="tB" data-t="feet">FEET</button><button id="tP" data-t="push">PUSH</button></div>
 
-<div id="pause" class="overlay hidden"><div class="sheet"><h2>Paused</h2><p>Mum is calling from the balcony. Five more minutes?</p>
-  <label class="gfx">Graphics <select data-gfx><option value="auto">Auto</option><option value="high">High</option><option value="medium">Medium</option><option value="low">Low</option></select></label>
-  <div class="row"><button class="btn" id="toGarage1">Garage</button><button class="btn" id="restart1">Restart</button><button class="btn primary" id="resume">Resume</button></div></div></div>
+<div id="pause" class="overlay hidden"><div class="sheet"><h2 data-t="paused">Paused</h2><p data-t="mum">Mum is calling from the balcony. Five more minutes?</p>
+  <label class="gfx"><span data-t="gfx">Graphics</span> <select data-gfx><option value="auto" data-t="auto">Auto</option><option value="high" data-t="high">High</option><option value="medium" data-t="medium">Medium</option><option value="low" data-t="low">Low</option></select></label>
+  <div class="row"><button class="btn" id="toGarage1" data-t="garage">Garage</button><button class="btn" id="restart1" data-t="restart">Restart</button><button class="btn primary" id="resume" data-t="resume">Resume</button></div></div></div>
 
 <div id="results" class="overlay hidden"><div class="sheet"><h2 id="resTitle">Results</h2><p id="resSub"></p>
   <table class="res" id="resTable"></table>
-  <div class="row"><button class="btn" id="toGarage2">Garage</button><button class="btn primary" id="restart2">Race again</button></div></div></div>
+  <div class="row"><button class="btn" id="toGarage2" data-t="garage">Garage</button><button class="btn primary" id="restart2" data-t="again">Race again</button></div></div></div>
 
 <script type="module">
 import * as THREE from 'three';
-import { G, STEP, clamp, lerp, approach, WHEELBASE, BEARINGS, BALLAST, HILLS, kartStats, makeRacer, pushKart, stepKart, collideKarts, aiControl } from './js/sim.js';
+import { G, STEP, clamp, lerp, approach, HILLS, kartStats, makeRacer, pushKart, stepKart, collideKarts, aiControl } from './js/sim.js';
 import { loadAssets, canvasTex } from './js/assets.js';
 import { canvas, renderer, quality, resize, renderFrame, U } from './js/render.js';
 import { makeKart, makeKid, pushStance, settle, plant, CUTS } from './js/kart.js';
@@ -186,30 +193,32 @@ import { loadDriver, castReady, hasDriver, cuts } from './js/driver.js';
 import { getWorld } from './js/world.js';
 import { makeGarage } from './js/garage.js';
 import { Particles } from './js/fx.js';
+import { W, put, setLang } from './js/lang.js';
 
 // ---------------------------------------------------------------- data & config
 const SCHEMES = [
-  { name: 'Scarlet', a: '#c8102e', b: '#ffffff' }, { name: 'Silver Arrow', a: '#b9bec4', b: '#1a1a1a' },
-  { name: 'Black & Gold', a: '#121212', b: '#d4a32a' }, { name: 'Papaya', a: '#ff7a1a', b: '#1d3b8f' },
-  { name: 'Racing Green', a: '#0f5132', b: '#e9d8a6' }, { name: 'Blue & Yellow', a: '#1f4fbf', b: '#ffd400' },
-  { name: 'Midnight', a: '#1b1f4a', b: '#e63946' }, { name: 'Bare Plywood', a: '#c79a5b', b: '#7a4e24' },
+  { a: '#c8102e', b: '#ffffff' }, { a: '#b9bec4', b: '#1a1a1a' },
+  { a: '#121212', b: '#d4a32a' }, { a: '#ff7a1a', b: '#1d3b8f' },
+  { a: '#0f5132', b: '#e9d8a6' }, { a: '#1f4fbf', b: '#ffd400' },
+  { a: '#1b1f4a', b: '#e63946' }, { a: '#c79a5b', b: '#7a4e24' },
 ];
-const STRIPES = { none: 'None', center: 'Centre', twin: 'Twin', chevron: 'Arrow', split: 'Split' };
 const ROSTER = [
-  { id: 'andris', hat: 'helmet', seed: 4, name: 'Andris', nick: 'Iron Andris', a: '#121212', b: '#d4a32a', stripe: 'twin', num: 1, wb: 'medium', br: 'large', bl: 'sandbag', skill: 0.98, blurb: "Last summer's champion. Hates losing." },
-  { id: 'ilze', hat: 'helmet', seed: 8, girl: true, hair: '#d9b36c', name: 'Ilze', nick: 'Lightning', a: '#ffd400', b: '#1f4fbf', stripe: 'chevron', num: 11, wb: 'short', br: 'small', bl: 'light', skill: 0.95, blurb: 'Tiny kart, huge nerve. Takes the inside line.' },
-  { id: 'juris', top: 'knit', knit: 'zigzag', glasses: true, hat: 'cap', seed: 6, name: 'Juris', nick: 'The Professor', a: '#b9bec4', b: '#0c7c7a', stripe: 'twin', num: 3, wb: 'long', br: 'medium', bl: 'brick', skill: 0.97, blurb: 'Measured his axle twice. Smooth and fast.' },
-  { id: 'inga', top: 'flannel', hat: 'knit', seed: 9, girl: true, hair: '#a5441c', name: 'Inga', nick: 'Fox', a: '#ff7a1a', b: '#121212', stripe: 'split', num: 5, wb: 'medium', br: 'medium', bl: 'sandbag', skill: 0.93, blurb: 'Knows every crack in the path.' },
-  { id: 'maris', top: 'flannel', hat: 'cap', seed: 11, name: 'Māris', nick: 'The Brick', a: '#7a1f1f', b: '#e9d8a6', stripe: 'center', num: 22, wb: 'long', br: 'large', bl: 'brick', skill: 0.9, blurb: 'Loaded with bricks. Unstoppable in a straight line.' },
-  { id: 'peteris', top: 'knit', knit: 'star', hat: 'knit', seed: 12, name: 'Pēteris', nick: 'Little Pēteris', a: '#0f5132', b: '#ffffff', stripe: 'none', num: 9, wb: 'short', br: 'medium', bl: 'light', skill: 0.86, blurb: "Borrowed his brother's kart. Wobbly." },
+  { id: 'andris', hat: 'helmet', seed: 4, a: '#121212', b: '#d4a32a', stripe: 'twin', num: 1, wb: 'medium', br: 'large', bl: 'sandbag', skill: 0.98 },
+  { id: 'ilze', hat: 'helmet', seed: 8, girl: true, hair: '#d9b36c', a: '#ffd400', b: '#1f4fbf', stripe: 'chevron', num: 11, wb: 'short', br: 'small', bl: 'light', skill: 0.95 },
+  { id: 'juris', top: 'knit', knit: 'zigzag', glasses: true, hat: 'cap', seed: 6, a: '#b9bec4', b: '#0c7c7a', stripe: 'twin', num: 3, wb: 'long', br: 'medium', bl: 'brick', skill: 0.97 },
+  { id: 'inga', top: 'flannel', hat: 'knit', seed: 9, girl: true, hair: '#a5441c', a: '#ff7a1a', b: '#121212', stripe: 'split', num: 5, wb: 'medium', br: 'medium', bl: 'sandbag', skill: 0.93 },
+  { id: 'maris', top: 'flannel', hat: 'cap', seed: 11, a: '#7a1f1f', b: '#e9d8a6', stripe: 'center', num: 22, wb: 'long', br: 'large', bl: 'brick', skill: 0.9 },
+  { id: 'peteris', top: 'knit', knit: 'star', hat: 'knit', seed: 12, a: '#0f5132', b: '#ffffff', stripe: 'none', num: 9, wb: 'short', br: 'medium', bl: 'light', skill: 0.86 },
 ];
 const store = {
   get(k, d) { try { const v = localStorage.getItem('rigaDownhill.' + k); return v ? JSON.parse(v) : d; } catch (e) { return d; } },
   set(k, v) { try { localStorage.setItem('rigaDownhill.' + k, JSON.stringify(v)); } catch (e) { } },
 };
 const cfg = Object.assign({ wb: 'medium', br: 'medium', bl: 'sandbag', a: '#c8102e', b: '#ffffff', stripe: 'center', num: 7,
-  name: 'Rookie', rivals: ['andris', 'ilze', 'inga'], hill: 'arkadijas',
+  name: '', rivals: ['andris', 'ilze', 'inga'], hill: 'arkadijas',
   who: 'boy', top: 'tee', knit: 'star', cut: 'swept', hairColor: '#6b4423', hat: 'helmet' }, store.get('cfg', {}));
+if (cfg.name === 'Rookie') cfg.name = ''; // the usual name, which older saves hold in English
+const riderName = () => cfg.name || W.rookie[cfg.who];
 /** The player as a look for makeKart. */
 const rider = () => ({ ...cfg, girl: cfg.who === 'girl', hair: cfg.hairColor, seed: 3, driver: true });
 const saveCfg = () => store.set('cfg', cfg);
@@ -308,54 +317,52 @@ touchBtn('#tR', () => keys.right = true, () => keys.right = false);
 touchBtn('#tB', () => keys.brake = true, () => keys.brake = false);
 touchBtn('#tP', () => pushQueued++, () => { });
 const isTouch = matchMedia('(pointer: coarse)').matches;
+const pushKey = () => isTouch ? W.page.push : W.space; // what the messages say to tap
 
 // ---------------------------------------------------------------- garage UI
-const TABS = ['Build', 'Paint', 'Rider', 'Crew', 'Hill'];
-const TOPS = { tee: 'Team tee', knit: 'Sweater', flannel: 'Flannel' }, PATTERNS = { star: 'Star', zigzag: 'Zigzag', stripes: 'Stripes', plain: 'Plain' }, HATS = { helmet: 'Helmet', cap: 'Cap', knit: 'Beanie', none: 'None' };
-const HAIR_COLOURS = { Black: '#2e2018', Brown: '#6b4423', Chestnut: '#8a5a30', Red: '#8a3d1c', Honey: '#c69a55', Blond: '#dcc07e' };
-const CUT_NAMES = { crew: 'Short', swept: 'Swept', part: 'Side part', curls: 'Curls', bowl: 'Bowl cut', bob: 'Bob', long: 'Long', tail: 'Ponytail', braid: 'Braid' };
-const cutsFor = () => hasDriver(rider()) && cuts.length ? Object.fromEntries(Object.entries(CUT_NAMES).filter(([k]) => cuts.includes(k))) : CUTS;
+const HAIR_COLOURS = ['#2e2018', '#6b4423', '#8a5a30', '#8a3d1c', '#c69a55', '#dcc07e'];
+const cutsFor = () => { const real = hasDriver(rider()) && cuts.length; return Object.fromEntries(Object.entries(W.cut).filter(([k]) => real ? cuts.includes(k) : CUTS[k])); };
 let tab = 0;
 const bars = (c) => {
   const st = kartStats(c);
   const top = Math.sqrt((0.11 - st.roll) * G / st.drag);
-  const v = [['Top speed', (top - 12.5) / 4.2], ['Grip', (st.mu - 0.5) / 0.25], ['Steering', (Math.sqrt(st.steerK) - 4.5) / 6], ['Stability', (1.8 - st.wobble) / 1.4]];
-  return `<div class="stats">${v.map(([n, x]) => `<span>${n}</span><div class="bar"><i style="width:${Math.round(clamp(x, 0.08, 1) * 100)}%"></i></div>`).join('')}</div>`;
+  const v = [(top - 12.5) / 4.2, (st.mu - 0.5) / 0.25, (Math.sqrt(st.steerK) - 4.5) / 6, (1.8 - st.wobble) / 1.4];
+  return `<div class="stats">${v.map((x, i) => `<span>${W.stats[i]}</span><div class="bar"><i style="width:${Math.round(clamp(x, 0.08, 1) * 100)}%"></i></div>`).join('')}</div>`;
 };
-const seg = (key, opts) => `<div class="seg">${Object.entries(opts).map(([k, o]) => `<button data-act="${key}:${k}" class="${cfg[key] === k ? 'on' : ''}">${o.label || o}</button>`).join('')}</div>`;
-const fmt = t => t == null ? '—' : `${Math.floor(t / 60)}:${(t % 60).toFixed(2).padStart(5, '0')}`;
+const seg = (key, opts = W[key]) => `<div class="seg">${Object.entries(opts).map(([k, o]) => `<button data-act="${key}:${k}" class="${cfg[key] === k ? 'on' : ''}">${o}</button>`).join('')}</div>`;
+const fmt = t => t == null ? '—' : `${Math.floor(t / 60)}:${(t % 60).toFixed(2).padStart(5, '0').replace('.', W.point)}`;
 function renderGarage() {
-  $('#tabs').innerHTML = TABS.map((t, i) => `<button class="tab ${i === tab ? 'on' : ''}" data-tab="${i}"><b>${i + 1}</b>${t}</button>`).join('');
+  $('#tabs').innerHTML = W.tabs.map((t, i) => `<button class="tab ${i === tab ? 'on' : ''}" data-tab="${i}"><b>${i + 1}</b>${t}</button>`).join('');
   let h = '';
   if (tab === 0) {
-    h += `<div class="group"><h3>Wheelbase</h3>${seg('wb', WHEELBASE)}<div class="hint">${WHEELBASE[cfg.wb].hint}</div></div>`;
-    h += `<div class="group"><h3>Bearings for wheels</h3>${seg('br', BEARINGS)}<div class="hint">${BEARINGS[cfg.br].hint}</div></div>`;
-    h += `<div class="group"><h3>Ballast</h3>${seg('bl', BALLAST)}<div class="hint">${BALLAST[cfg.bl].hint}</div></div>`;
-    h += `<div class="group"><h3>How she'll run</h3>${bars(cfg)}</div>`;
+    h += `<div class="group"><h3>${W.wheelbase}</h3>${seg('wb')}<div class="hint">${W.wbHint[cfg.wb]}</div></div>`;
+    h += `<div class="group"><h3>${W.bearings}</h3>${seg('br')}<div class="hint">${W.brHint[cfg.br]}</div></div>`;
+    h += `<div class="group"><h3>${W.ballast}</h3>${seg('bl')}<div class="hint">${W.blHint[cfg.bl]}</div></div>`;
+    h += `<div class="group"><h3>${W.runs}</h3>${bars(cfg)}</div>`;
   } else if (tab === 1) {
-    h += `<div class="group"><h3>Colours</h3><div class="swatches">${SCHEMES.map((s, i) => `<button class="sw ${cfg.a === s.a && cfg.b === s.b ? 'on' : ''}" data-act="scheme:${i}" style="background:${s.a}"><i style="background:${s.b}"></i><span>${s.name}</span></button>`).join('')}</div></div>`;
-    h += `<div class="group"><h3>Mix your own</h3><div class="row"><label><input type="color" data-field="a" value="${cfg.a}">Base</label><label><input type="color" data-field="b" value="${cfg.b}">Trim</label></div></div>`;
-    h += `<div class="group"><h3>Stripes</h3>${seg('stripe', STRIPES)}</div>`;
-    h += `<div class="group"><h3>Race number</h3><input type="number" min="1" max="99" data-field="num" value="${cfg.num}"></div>`;
+    h += `<div class="group"><h3>${W.colours}</h3><div class="swatches">${SCHEMES.map((s, i) => `<button class="sw ${cfg.a === s.a && cfg.b === s.b ? 'on' : ''}" data-act="scheme:${i}" style="background:${s.a}"><i style="background:${s.b}"></i><span>${W.schemes[i]}</span></button>`).join('')}</div></div>`;
+    h += `<div class="group"><h3>${W.mix}</h3><div class="row"><label><input type="color" data-field="a" value="${cfg.a}">${W.base}</label><label><input type="color" data-field="b" value="${cfg.b}">${W.trim}</label></div></div>`;
+    h += `<div class="group"><h3>${W.stripes}</h3>${seg('stripe')}</div>`;
+    h += `<div class="group"><h3>${W.number}</h3><input type="number" min="1" max="99" data-field="num" value="${cfg.num}"></div>`;
   } else if (tab === 2) {
     const cutNow = cutsFor();
-    h += `<div class="group"><h3>Who's riding?</h3>${seg('who', { boy: 'Boy', girl: 'Girl' })}</div>`;
-    h += `<div class="group"><h3>Clothes</h3>${seg('top', TOPS)}${cfg.top === 'knit' ? `<div class="sub2">${seg('knit', PATTERNS)}</div>` : ''}<div class="hint">In your team colours from the Paint tab.</div></div>`;
-    h += `<div class="group"><h3>Hair</h3><div class="seg three">${Object.entries(cutNow).map(([k, n]) => `<button data-act="cut:${k}" class="${(cutNow[cfg.cut] ? cfg.cut : cfg.who === 'girl' ? 'braid' : 'crew') === k ? 'on' : ''}">${n}</button>`).join('')}</div>
-      <div class="hairs">${Object.entries(HAIR_COLOURS).map(([n, c]) => `<button class="sw ${cfg.hairColor === c ? 'on' : ''}" data-act="hairColor:${c}" style="background:${c}" title="${n}" aria-label="${n}"></button>`).join('')}</div></div>`;
-    h += `<div class="group"><h3>On your head</h3>${seg('hat', HATS)}${cfg.hat === 'none' ? '' : '<div class="hint">Pick None to see all of your hair.</div>'}</div>`;
+    h += `<div class="group"><h3>${W.whoRides}</h3>${seg('who')}</div>`;
+    h += `<div class="group"><h3>${W.clothes}</h3>${seg('top')}${cfg.top === 'knit' ? `<div class="sub2">${seg('knit')}</div>` : ''}<div class="hint">${W.clothesHint}</div></div>`;
+    h += `<div class="group"><h3>${W.hair}</h3><div class="seg three">${Object.entries(cutNow).map(([k, n]) => `<button data-act="cut:${k}" class="${(cutNow[cfg.cut] ? cfg.cut : cfg.who === 'girl' ? 'braid' : 'crew') === k ? 'on' : ''}">${n}</button>`).join('')}</div>
+      <div class="hairs">${HAIR_COLOURS.map((c, i) => `<button class="sw ${cfg.hairColor === c ? 'on' : ''}" data-act="hairColor:${c}" style="background:${c}" title="${W.hairColours[i]}" aria-label="${W.hairColours[i]}"></button>`).join('')}</div></div>`;
+    h += `<div class="group"><h3>${W.head}</h3>${seg('hat')}${cfg.hat === 'none' ? '' : `<div class="hint">${W.headHint}</div>`}</div>`;
   } else if (tab === 3) {
-    h += `<div class="group"><h3>Your racing name</h3><input type="text" maxlength="16" data-field="name" value="${cfg.name.replace(/"/g, '&quot;')}" placeholder="Who are you today?"><div class="hint">Everyone on the block picks the name of a champion. Pick yours.</div></div>`;
-    h += `<div class="group"><h3>Who's racing today? Pick 3</h3><div class="cards">${ROSTER.map(r => `<button class="card ${cfg.rivals.includes(r.id) ? 'on' : ''}" data-act="rival:${r.id}"><div class="nm"><span class="dot" style="background:${r.a};border-color:${r.b}"></span>${r.name}</div><div class="nk">${r.nick}</div><div class="bl">${r.blurb}</div></button>`).join('')}</div></div>`;
+    h += `<div class="group"><h3>${W.racingName}</h3><input type="text" maxlength="16" data-field="name" value="${riderName().replace(/"/g, '&quot;')}" placeholder="${W.nameAsk}"><div class="hint">${W.nameHint}</div></div>`;
+    h += `<div class="group"><h3>${W.pick}</h3><div class="cards">${ROSTER.map(r => `<button class="card ${cfg.rivals.includes(r.id) ? 'on' : ''}" data-act="rival:${r.id}"><div class="nm"><span class="dot" style="background:${r.a};border-color:${r.b}"></span>${W.crew[r.id][0]}</div><div class="nk">${W.crew[r.id][1]}</div><div class="bl">${W.crew[r.id][2]}</div></button>`).join('')}</div></div>`;
   } else {
     const best = store.get('best', {});
-    h += `<div class="group"><h3>Which hill?</h3><div class="hills">${HILLS.map(hl => `<button class="card ${cfg.hill === hl.id ? 'on' : ''}" data-act="hill:${hl.id}"><div class="nm">${hl.name}</div><div class="bl">${hl.desc}</div><div class="meta"><span>${hl.length} m</span><span>${Math.round(hl.grade * 100)}% avg grade</span><span>Best ${fmt(best[hl.id])}</span></div></button>`).join('')}</div></div>`;
+    h += `<div class="group"><h3>${W.which}</h3><div class="hills">${HILLS.map(hl => `<button class="card ${cfg.hill === hl.id ? 'on' : ''}" data-act="hill:${hl.id}"><div class="nm">${W.hill[hl.id][0]}</div><div class="bl">${W.hill[hl.id][1]}</div><div class="meta"><span>${put(W.metres, hl.length)}</span><span>${put(W.grade, Math.round(hl.grade * 100))}</span><span>${put(W.best, fmt(best[hl.id]))}</span></div></button>`).join('')}</div></div>`;
   }
   $('#pane').innerHTML = h;
-  $('#nextBtn').textContent = tab < TABS.length - 1 ? 'Next →' : '← Build';
+  $('#nextBtn').textContent = tab < W.tabs.length - 1 ? W.next : W.back;
 }
 $('#tabs').addEventListener('click', e => { const b = e.target.closest('[data-tab]'); if (b) { tab = +b.dataset.tab; renderGarage(); } });
-$('#nextBtn').addEventListener('click', () => { tab = (tab + 1) % TABS.length; renderGarage(); });
+$('#nextBtn').addEventListener('click', () => { tab = (tab + 1) % W.tabs.length; renderGarage(); });
 $('#pane').addEventListener('click', e => {
   const b = e.target.closest('[data-act]'); if (!b) return;
   const [k, v] = b.dataset.act.split(':');
@@ -372,11 +379,12 @@ $('#pane').addEventListener('click', e => {
 let previewTimer = 0;
 $('#pane').addEventListener('input', e => {
   const f = e.target.dataset.field; if (!f) return;
-  cfg[f] = f === 'num' ? clamp(parseInt(e.target.value) || 1, 1, 99) : f === 'name' ? (e.target.value.trim() || 'Rookie') : e.target.value;
+  cfg[f] = f === 'num' ? clamp(parseInt(e.target.value) || 1, 1, 99) : f === 'name' ? e.target.value.trim() : e.target.value;
   saveCfg(); clearTimeout(previewTimer); previewTimer = setTimeout(refreshPreview, 60);
   if (f === 'a' || f === 'b') document.querySelectorAll('.sw').forEach(s => s.classList.remove('on'));
 });
 $('#raceBtn').addEventListener('click', startRace);
+document.querySelector('.langs').addEventListener('click', e => { const b = e.target.closest('[data-lang]'); if (b) { setLang(b.dataset.lang); renderGarage(); } });
 
 // ---------------------------------------------------------------- race state
 const DEV = (() => { const q = new URLSearchParams(location.search); return { race: q.has('race'), auto: q.has('auto'), sim: +q.get('sim') || 0, hill: q.get('hill') }; })();
@@ -393,10 +401,12 @@ function clearRacers() {
   racers = [];
 }
 let starting = false;
+/** The name tags are drawn once, so their letters must be here by then (Cyrillic ones come in a file of their own). Without a network they don't come. */
+const tagFont = () => Promise.race([document.fonts.load('700 28px Oswald', cfg.rivals.map(id => W.crew[id]?.[0]).join('').toUpperCase()).catch(() => { }), new Promise(r => setTimeout(r, 1500))]);
 function startRace() {
   if (starting) return;
-  starting = true; audio.init(); $('#loadMsg').textContent = 'Walking the karts up the hill…'; $('#loading').classList.remove('done');
-  setTimeout(async () => { try { await castReady; beginRace(); } finally { starting = false; $('#loading').classList.add('done'); } }, 60);
+  starting = true; audio.init(); $('#loadMsg').textContent = W.walking; $('#loading').classList.remove('done');
+  setTimeout(async () => { try { await Promise.all([castReady, tagFont()]); beginRace(); } finally { starting = false; $('#loading').classList.add('done'); } }, 60);
 }
 function beginRace() {
   quality.settle();
@@ -407,11 +417,11 @@ function beginRace() {
   const slots = [[T.pre - 3, 1.6], [T.pre - 3, -1.6], [T.pre - 7.5, 1.6], [T.pre - 7.5, -1.6]];
   const rivals = cfg.rivals.map(id => ROSTER.find(r => r.id === id)).filter(Boolean);
   rivals.forEach((r, i) => {
-    const k = makeRacer(r, T, slots[i][0], slots[i][1], { name: r.name, nick: r.nick, skill: r.skill, laneTarget: slots[i][1] });
-    k.model = makeKart({ ...r, driver: r.id }); k.tag = nameSprite(r.name, r.a); k.model.group.add(k.tag); racers.push(k);
+    const k = makeRacer(r, T, slots[i][0], slots[i][1], { name: W.crew[r.id][0], nick: W.crew[r.id][1], skill: r.skill, laneTarget: slots[i][1] });
+    k.model = makeKart({ ...r, driver: r.id }); k.tag = nameSprite(W.crew[r.id][0], r.a); k.model.group.add(k.tag); racers.push(k);
   });
   const ps = slots[3];
-  player = makeRacer({ ...cfg }, T, ps[0], ps[1], { name: cfg.name, nick: 'You', isPlayer: true, ai: false });
+  player = makeRacer({ ...cfg }, T, ps[0], ps[1], { name: riderName(), nick: W.you, isPlayer: true, ai: false });
   player.model = makeKart(rider()); racers.push(player);
   racers.forEach((k, i) => {
     const kid = makeKid({ a: ['#d9d2c0', '#2b5c9e', '#a8432f', '#3f7d52'][i], b: ['#a02c2c', '#ece6d8', '#ece6d8', '#e2b33a'][i], hat: ['cap', 'none', 'knit', 'cap'][i], seed: 40 + i, girl: i === 1, driver: ['toms', 'liga', 'edgars', 'dace'][i], top: ['tee', 'knit', 'flannel', 'knit'][i], knit: ['', 'stripes', '', 'star'][i], lite: true, stands: true });
@@ -425,7 +435,7 @@ function beginRace() {
   $('#results').classList.add('hidden'); $('#pause').classList.add('hidden');
   $('#hud').classList.remove('hidden'); $('#touch').classList.toggle('hidden', !isTouch);
   const best = store.get('best', {})[hill.id];
-  $('#best').textContent = `${hill.name}${best ? ' · best ' + fmt(best) : ''}`;
+  $('#best').textContent = `${W.hill[hill.id][0]}${best ? ' · ' + put(W.hudBest, fmt(best)) : ''}`;
   camera.clearViewOffset(); onResize();
   syncAll(0); placeCamera(1, true); updateHud(0);
   world.update(camera, player.model.group.position, clock); renderer.compile(world.scene, camera);
@@ -447,7 +457,7 @@ function resetPlayer() {
   const T = world.T, i = clamp(player.idx, 0, T.N - 1);
   player.x = T.px[i]; player.z = T.pz[i]; player.th = T.headingAt(i);
   player.vx = player.vz = 0; player.del = player.delv = player.rope = 0;
-  flash('Back on the path', '', 1.2);
+  flash(W.reset, '', 1.2);
 }
 function flash(big, small, t) { $('#bigMsg').textContent = big; $('#smallMsg').textContent = small; msgTimer = t; }
 
@@ -468,8 +478,8 @@ function updateRace(dt) {
   if (mode === 'countdown') {
     countdown -= dt;
     const n = Math.ceil(countdown);
-    if (n < lastBeep && n >= 1 && n <= 3) { lastBeep = n; audio.tone(440, 0.18); flash(String(n), 'Tap SPACE to push off when we go', 1); }
-    if (countdown <= 0) { mode = 'race'; audio.tone(880, 0.4); flash('AIZIET!', 'GO! Tap SPACE to push!', 1.4); }
+    if (n < lastBeep && n >= 1 && n <= 3) { lastBeep = n; audio.tone(440, 0.18); flash(String(n), put(W.ready, pushKey()), 1); }
+    if (countdown <= 0) { mode = 'race'; audio.tone(880, 0.4); flash('AIZIET!', put(W.go, pushKey()), 1.4); }
     pushQueued = 0;
   }
   if (mode === 'race') {
@@ -488,7 +498,7 @@ function updateRace(dt) {
     if (player.finished) {
       if (finishWait === 0) {
         const place = rank().indexOf(player) + 1;
-        flash(place === 1 ? 'WINNER!' : `P${place}`, `${fmt(player.time)}`, 3);
+        flash(place === 1 ? W.winner : put(W.place, place), `${fmt(player.time)}`, 3);
         const best = store.get('best', {}), id = world.hill.id;
         if (!best[id] || player.time < best[id]) { best[id] = player.time; store.set('best', best); }
       }
@@ -506,9 +516,9 @@ function rank() {
 function showResults() {
   mode = 'results'; audio.update(0, 0, false);
   const r = rank(), place = r.indexOf(player) + 1, win = r[0].time;
-  $('#resTitle').textContent = place === 1 ? 'You won!' : `You finished P${place}`;
-  $('#resSub').textContent = `${world.hill.name} · ${world.hill.length} m`;
-  $('#resTable').innerHTML = r.map((k, i) => `<tr class="${k.isPlayer ? 'me' : ''}"><td>${i + 1}</td><td><span class="dot" style="display:inline-block;vertical-align:-2px;margin-right:6px;background:${k.cfg.a};border-color:${k.cfg.b}"></span>${k.name}<span class="nk">${k.nick}</span></td><td>${k.finished ? (i === 0 ? fmt(k.time) : '+' + (k.time - win).toFixed(2)) : 'still rolling'}</td></tr>`).join('');
+  $('#resTitle').textContent = place === 1 ? W.won : put(W.finished, place);
+  $('#resSub').textContent = `${W.hill[world.hill.id][0]} · ${put(W.metres, world.hill.length)}`;
+  $('#resTable').innerHTML = r.map((k, i) => `<tr class="${k.isPlayer ? 'me' : ''}"><td>${i + 1}</td><td><span class="dot" style="display:inline-block;vertical-align:-2px;margin-right:6px;background:${k.cfg.a};border-color:${k.cfg.b}"></span>${k.name}<span class="nk">${k.nick}</span></td><td>${k.finished ? (i === 0 ? fmt(k.time) : '+' + (k.time - win).toFixed(2).replace('.', W.point)) : W.rolling}</td></tr>`).join('');
   $('#results').classList.remove('hidden');
 }
 
@@ -589,10 +599,10 @@ const mm = $('#minimap').getContext('2d');
 function updateHud(dt) {
   const k = player, T = world.T;
   const r = rank();
-  $('#pos').innerHTML = `P${r.indexOf(k) + 1}<small>/${racers.length}</small>`;
+  $('#pos').innerHTML = `${put(W.hudPlace, r.indexOf(k) + 1)}<small>/${racers.length}</small>`;
   $('#clock').textContent = fmt(k.finished ? k.time : raceTime);
   $('#speed').textContent = Math.round(k.speed * 3.6);
-  $('#surface').textContent = k.grass ? 'grass!' : k.slide > 0.05 ? 'sliding' : k.brake ? 'feet down' : 'asphalt';
+  $('#surface').textContent = W.surface[k.grass ? 'grass' : k.slide > 0.05 ? 'slide' : k.brake ? 'brake' : 'road'];
   // rope gauge (top-down view of the front axle)
   const a = k.del * 180 / Math.PI;
   $('#axle').setAttribute('transform', `translate(0,-8) rotate(${a.toFixed(1)})`);
@@ -602,7 +612,7 @@ function updateHud(dt) {
   $('#ropeR').setAttribute('d', `M${ex.toFixed(1)} ${ey.toFixed(1)} Q 30 18 10 ${24 - Math.max(0, k.del) * 20}`);
   // banner text
   if (msgTimer > 0) { msgTimer -= dt; if (msgTimer <= 0) flash('', '', 0); }
-  if (mode === 'race' && !k.finished && k.s < T.pre + 26 && k.speed < 6.8 && raceTime > 1.4 && msgTimer <= 0) { $('#smallMsg').textContent = 'Tap SPACE — your friend pushes!'; }
+  if (mode === 'race' && !k.finished && k.s < T.pre + 26 && k.speed < 6.8 && raceTime > 1.4 && msgTimer <= 0) { $('#smallMsg').textContent = put(W.friend, pushKey()); }
   else if (msgTimer <= 0) $('#smallMsg').textContent = '';
   // minimap
   mm.clearRect(0, 0, 300, 300);
@@ -662,7 +672,7 @@ garage.enter();
 refreshPreview(); renderGarage(); onResize();
 // dev shortcuts: index.html?race (skip garage), &auto (AI drives you), &sim=600 (fast-forward N frames)
 if (HILLS.some(h => h.id === DEV.hill)) cfg.hill = DEV.hill;
-if (DEV.race) { await castReady; beginRace(); for (let i = 0; i < DEV.sim && mode !== 'results'; i++) updateRace(1 / 60); }
+if (DEV.race) { await Promise.all([castReady, tagFont()]); beginRace(); for (let i = 0; i < DEV.sim && mode !== 'results'; i++) updateRace(1 / 60); }
 $('#loading').classList.add('done');
 requestAnimationFrame(frame);
 window.__game = { renderer, camera, gCam, turntable, setPaused, get world() { return world; }, step(n) { for (let i = 0; i < n && mode !== 'results'; i++) updateRace(1 / 60); }, get racers() { return racers; }, get mode() { return mode; }, startRace, cfg };
