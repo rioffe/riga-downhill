@@ -72,7 +72,9 @@ input:focus{outline:none;border-color:var(--ink)}
 #loading p{opacity:.75;font-size:14px}#loading .bar{width:260px;margin:0 auto;background:rgba(255,255,255,.15)}#loading .bar i{background:var(--paper)}
 .gfx{display:flex;align-items:center;justify-content:space-between;font-size:12.5px;font-weight:600;color:var(--muted);margin-bottom:14px}
 .gfx select{font:600 12.5px Inter,sans-serif;padding:5px 8px;border:2px solid var(--line);border-radius:6px;background:var(--paper2);color:var(--ink)}
-#garage .gfx{margin:0;padding:0 22px 12px}
+#garage .gfx{margin:0;padding:0 22px 6px}
+.legal{padding:0 22px 10px;font-size:11px}
+.legal a{color:var(--muted)}
 
 /* ---------- hud ---------- */
 #hud{position:fixed;inset:0;pointer-events:none;font-family:Oswald,sans-serif;color:#fff;text-shadow:0 2px 8px rgba(0,0,0,.55)}
@@ -144,6 +146,7 @@ input:focus{outline:none;border-color:var(--ink)}
     <button class="btn primary" id="raceBtn">Race!</button>
   </footer>
   <label class="gfx">Graphics <select data-gfx><option value="auto">Auto</option><option value="high">High</option><option value="medium">Medium</option><option value="low">Low</option></select></label>
+  <div class="legal"><a href="licences.html" target="_blank" rel="noopener">Credits and terms</a></div>
 </div>
 <div id="dragHint">Drag to turn the kart</div>
 
@@ -179,7 +182,7 @@ import { G, STEP, clamp, lerp, approach, WHEELBASE, BEARINGS, BALLAST, HILLS, ka
 import { loadAssets, canvasTex } from './js/assets.js';
 import { canvas, renderer, quality, resize, renderFrame, U } from './js/render.js';
 import { makeKart, makeKid, CUTS } from './js/kart.js';
-import { loadDriver, hasDriver, cuts } from './js/driver.js';
+import { loadDriver, castReady, hasDriver, cuts } from './js/driver.js';
 import { getWorld } from './js/world.js';
 import { makeGarage } from './js/garage.js';
 import { Particles } from './js/fx.js';
@@ -393,7 +396,7 @@ let starting = false;
 function startRace() {
   if (starting) return;
   starting = true; audio.init(); $('#loadMsg').textContent = 'Walking the karts up the hill…'; $('#loading').classList.remove('done');
-  setTimeout(() => { try { beginRace(); } finally { starting = false; $('#loading').classList.add('done'); } }, 60);
+  setTimeout(async () => { try { await castReady; beginRace(); } finally { starting = false; $('#loading').classList.add('done'); } }, 60);
 }
 function beginRace() {
   quality.settle();
@@ -657,7 +660,7 @@ garage.enter();
 refreshPreview(); renderGarage(); onResize();
 // dev shortcuts: index.html?race (skip garage), &auto (AI drives you), &sim=600 (fast-forward N frames)
 if (HILLS.some(h => h.id === DEV.hill)) cfg.hill = DEV.hill;
-if (DEV.race) { beginRace(); for (let i = 0; i < DEV.sim && mode !== 'results'; i++) updateRace(1 / 60); }
+if (DEV.race) { await castReady; beginRace(); for (let i = 0; i < DEV.sim && mode !== 'results'; i++) updateRace(1 / 60); }
 $('#loading').classList.add('done');
 requestAnimationFrame(frame);
 window.__game = { renderer, camera, gCam, turntable, setPaused, get world() { return world; }, step(n) { for (let i = 0; i < n && mode !== 'results'; i++) updateRace(1 / 60); }, get racers() { return racers; }, get mode() { return mode; }, startRace, cfg };

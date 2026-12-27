@@ -1,0 +1,18 @@
+Characters in assets/kid.glb, assets/kid-girl.glb and assets/people/
+
+These were made with Humanoit and contain Licensed Technology of Epic Games, Inc.
+They are NOT covered by this repository's MIT licence. They are included only as
+part of the game Riga Downhill, under the Unreal Engine End User License Agreement:
+a copy is in Unreal-Engine-EULA.txt next to this file, the current version is at
+https://www.unrealengine.com/eula/unreal
+
+You may use them to play the game. You are licensed to use them otherwise only as
+Licensed Technology under that agreement. Please don't extract, resell or
+redistribute them on their own, or use them to train AI models.
+
+They are provided "as is". All representations, warranties, conditions and
+liabilities related to the Licensed Technology are disclaimed, by the author of
+this game and by Epic Games.
+
+Riga Downhill uses Unreal(R) Engine. Unreal(R) is a trademark or registered trademark of Epic Games, Inc. in the United States of America and elsewhere.
+Unreal(R) Engine, Copyright 1998 - 2026, Epic Games, Inc. All rights reserved.

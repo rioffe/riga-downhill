@@ -3,6 +3,7 @@
 // full andris.glb for the karts and a light andris-lite.glb for the roadside. Whoever is missing stays a modelled kid.
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { clone } from 'three/addons/utils/SkeletonUtils.js';
 
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z), Q = () => new THREE.Quaternion();
@@ -17,17 +18,19 @@ export let cuts = []; // hairstyles the player can pick
 export let people = []; // ids with a model, for the crowd to draw from
 
 export const hasDriver = look => sources.has(keyOf(look));
+/** Settles once the rivals and the crowd are in; the garage only needs the player. */
+export let castReady = Promise.resolve();
 export async function loadDriver() {
-  const url = f => new URL('../assets/' + f, import.meta.url).href, loader = new GLTFLoader();
+  const url = f => new URL('../assets/' + f, import.meta.url).href, loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
   const load = (key, f) => loader.loadAsync(url(f)).then(g => { sources.set(key, g.scene); return true; }, () => { console.info(`No assets/${f}, using a modelled kid.`); return false; });
-  const rest = fetch(url('people/index.json')).then(r => r.ok ? r.json() : []).catch(() => []).then(async ids => {
+  const cast = () => fetch(url('people/index.json')).then(r => r.ok ? r.json() : []).catch(() => []).then(async ids => {
     const ok = await Promise.all(ids.map(async id => (await Promise.all([load(id, `people/${id}.glb`), load(id + '-lite', `people/${id}-lite.glb`)])).every(Boolean))); people = ids.filter((_, i) => ok[i]);
   });
   const player = load('kid', 'kid.glb').then(async ok => { // the rest is only worth asking for if there is a player model
     if (!ok) return; const ids = await fetch(url('people/hair/index.json')).then(r => r.ok ? r.json() : []).catch(() => []);
     const [, ...got] = await Promise.all([load('kid-girl', 'kid-girl.glb'), ...ids.map(id => load('hair-' + id, `people/hair/${id}.glb`))]); cuts = ids.filter((_, i) => got[i]);
   });
-  await Promise.all([player, rest]);
+  await player; castReady = cast(); // the player first, so the garage opens sooner
 }
 
 /** Rotation taking a rest frame (direction, pole) to a posed one. */
