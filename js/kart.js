@@ -99,10 +99,10 @@ function headGeometry(skin, hair, cut, girl) {
 }
 const lathe = (pts, n = 28) => new THREE.LatheGeometry(pts.map(([r, y]) => new THREE.Vector2(r, y)), n);
 
-function shirtTexture(a, b, num) {
+function shirtTexture(a, b, num, band = true) {
   return canvasTex(512, 512, (g, w, h) => {
     g.fillStyle = a; g.fillRect(0, 0, w, h);
-    g.fillStyle = b; g.fillRect(0, h * .36, w, 34); g.fillRect(0, h * .36 + 50, w, 12); g.fillRect(0, 0, w, 12); g.fillRect(0, h - 28, w, 26);
+    g.fillStyle = b; g.fillRect(0, h * .36, w, 34); g.fillRect(0, h * .36 + 50, w, 12); if (band) g.fillRect(0, 0, w, 12); g.fillRect(0, h - 28, w, 26);
     if (num != null) { g.fillStyle = '#f1ebdc'; g.fillRect(w / 2 - 62, h * .3, 124, 128); g.fillStyle = '#161616'; g.font = '900 96px Impact, "Arial Black", sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(num, w / 2, h * .3 + 68); }
     for (let i = 0; i < 1400; i++) { g.fillStyle = R() < .5 ? 'rgba(0,0,0,.035)' : 'rgba(255,255,255,.03)'; g.fillRect(R() * w, R() * h, 2, 10 + R() * 50); }
   });
@@ -151,7 +151,7 @@ export function makeKid(look) {
   const mine = x => (own.push(x), x), root = new THREE.Group(), torso = new THREE.Group(), head = new THREE.Group();
   root.add(torso); head.position.set(0, .505, -.005); torso.add(head);
   const knit = { normalMap: tiled(tex.hessian_230.nor, 5, 5), normalScale: new THREE.Vector2(.35, .35), roughness: .95 };
-  const shirt = mine(new THREE.MeshStandardMaterial({ map: shirtTexture(look.a, look.b, look.num), ...knit })), sleeve = mine(new THREE.MeshStandardMaterial({ color: look.a, ...knit }));
+  const shirt = mine(new THREE.MeshStandardMaterial({ map: shirtTexture(look.a, look.b, look.num, !hasDriver(look)), ...knit })), sleeve = mine(new THREE.MeshStandardMaterial({ color: look.a, ...knit }));
   let body = shirt, arm = sleeve, cuff = null;
   if (look.driver) {
     shirt.side = THREE.DoubleSide;

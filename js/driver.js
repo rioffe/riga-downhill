@@ -6,7 +6,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { clone } from 'three/addons/utils/SkeletonUtils.js';
 import { press } from './hats.js';
-import { wear, twoBraids, TOPS } from './clothes.js';
+import { wear, twoBraids, iron, undercoat, TOPS } from './clothes.js';
 
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z), Q = () => new THREE.Quaternion();
 const PALM_ = .065, SOLE_ = .058; // how far the grip sits past the wrist, and the foot target past the ankle
@@ -69,7 +69,7 @@ export const hasDriver = look => sources.has(keyOf(look));
 export let castReady = Promise.resolve();
 export async function loadDriver() {
   const url = f => new URL('../assets/' + f, import.meta.url).href, loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
-  const load = (key, f) => loader.loadAsync(url(f)).then(g => { if (GIRLS.has(key.replace('-lite', ''))) slighter(g.scene); sources.set(key, g.scene); return true; }, () => { console.info(`No assets/${f}, using a modelled kid.`); return false; });
+  const load = (key, f) => loader.loadAsync(url(f)).then(g => { if (GIRLS.has(key.replace('-lite', ''))) slighter(g.scene); const tee = g.scene.getObjectByName('tee'); if (tee) iron(tee, shape(g.scene)?.unit || 1); sources.set(key, g.scene); return true; }, () => { console.info(`No assets/${f}, using a modelled kid.`); return false; });
   const cast = () => fetch(url('people/index.json')).then(r => r.ok ? r.json() : []).catch(() => []).then(async ids => {
     const ok = await Promise.all(ids.map(async id => (await Promise.all([load(id, `people/${id}.glb`), load(id + '-lite', `people/${id}-lite.glb`)])).every(Boolean))); people = ids.filter((_, i) => ok[i]);
   });
@@ -140,6 +140,7 @@ export function makeDriver(look, mats, dress) {
     hair.bind(new THREE.Skeleton(wig.skeleton.bones.map(b => B[b.name]), wig.skeleton.boneInverses), wig.bindMatrix);
     skin.geometry = scalped(key + cut, skin.geometry, wig.geometry, at.Head, colour, build.unit); own.push(skin.geometry); skin.material = skin.material.clone(); skin.material.vertexColors = true; own.push(skin.material);
     hairKey = cut;
+    const coat = undercoat(key, cut, skin, wig.geometry, skull, build.unit); coat.material.color.copy(colour); own.push(coat.material); skin.parent.add(coat);
   }
   const has = n => !!model.getObjectByName(n), own_ = TOPS[look.top]?.every(has), top = own_ ? look.top : look.top === 'flannel' && has('collar') ? 'flannel' : has('knit') && (look.top === 'knit' || !has('tee')) ? 'knit' : 'tee', hidden = { tee: ['knit', 'knitSleeves', 'collar'], knit: ['tee', 'arms', 'collar'], flannel: ['tee', 'arms'], cardigan: ['arms', 'collar'], dress: ['knit', 'knitSleeves', 'collar'], overalls: ['knit', 'knitSleeves', 'collar'] }[top];
   model.traverse(o => {
@@ -148,6 +149,7 @@ export function makeDriver(look, mats, dress) {
     if (o.name === 'tee') o.material = mats.shirt; else if (o.name === 'jeans') o.material = mats.denim;
     if (o.name === 'eyes' || o.name === 'lashes' || o.name === 'hair') o.castShadow = false; // strands would streak each other
     if (o.name === 'hair') o.material.onBeforeCompile = strands;
+    if (o.name === 'undercoat') { o.castShadow = false; if (hatted) { const k = 'coat' + key + hairKey + hat; if (!hatHair.has(k)) hatHair.set(k, flattened(o.geometry, skull, hs, hat, build.unit)); o.geometry = hatHair.get(k); } }
     if (o.name === 'hair' && hatted) { const k = hairKey + hat; if (!hatHair.has(k)) hatHair.set(k, flattened(o.geometry, skull, hs, hat, build.unit)); o.geometry = hatHair.get(k); }
   });
   // headgear hangs from the skull, upright in the rest pose
