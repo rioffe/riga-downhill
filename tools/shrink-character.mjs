@@ -1,5 +1,7 @@
 // Turns a Humanoit "Game-ready GLB" (tens of MB) into the small assets/kid.glb the game loads.
-//   node tools/shrink-character.mjs <export.glb> <out.glb> <folder with node_modules/{three,meshoptimizer}>
+//   node tools/shrink-character.mjs <export.glb> <out.glb> <folder with node_modules/{three,meshoptimizer}> [lite] [size=1] [girth=1] [head=1] [scalp=#rrggbb]
+// The clothes are fitted to one body, so everybody wears that one; size, girth (torso and limbs) and head reshape it here.
+// `lite` makes the version for people beside the road, seen from a few metres at best.
 // Needs ffmpeg on the PATH for the textures. Keeps only what the camera can see: no teeth, no facial
 // shape keys, no skin underneath the clothes.
 import { readFileSync, writeFileSync, mkdtempSync, rmSync } from 'node:fs';
@@ -9,7 +11,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
-const [src, out, deps] = process.argv.slice(2), req = createRequire(resolve(deps, 'x.js'));
+const [src, out, deps, ...opts] = process.argv.slice(2), lite = opts.includes('lite'), num = (k, d) => +(opts.find(o => o.startsWith(k + '='))?.split('=')[1] ?? d), S_ = num('size', 1), GIRTH = num('girth', 1), HEAD = num('head', 1), few = (a, b) => lite ? b : a, req = createRequire(resolve(deps, 'x.js'));
 const THREE = await import(pathToFileURL(req.resolve('three')).href.replace('three.cjs', 'three.module.js'));
 const { MeshoptSimplifier: S } = await import(pathToFileURL(req.resolve('meshoptimizer')).href);
 await S.ready;
@@ -55,7 +57,7 @@ function join_(list) { const r = { idx: [], base: 0 }, keys = ['pos', 'nor', 'uv
 function simplify(g, tris, weights = .5) {
   compact(g); const before = g.idx.length / 3; if (before <= tris) return g;
   const n = g.pos.length / 3, at = new Float32Array(n * 5); for (let i = 0; i < n; i++) { at.set(g.nor.subarray(i * 3, i * 3 + 3), i * 5); at.set(g.uv.subarray(i * 2, i * 2 + 2), i * 5 + 3); }
-  const [idx, err] = S.simplifyWithAttributes(g.idx, g.pos, 3, at, 5, [weights, weights, weights, weights, weights], null, tris * 3, .02, []);
+  const [idx, err] = S.simplifyWithAttributes(g.idx, g.pos, 3, at, 5, [weights, weights, weights, weights, weights], null, tris * 3, few(.02, .06), []);
   g.idx = idx; console.log('  simplified', before, '->', idx.length / 3, 'error', err.toFixed(4)); return compact(g);
 }
 const islands = (g, every) => { compact(g); const p = Array.from({ length: g.pos.length / 3 }, (_, i) => i), f = i => { while (p[i] !== i) i = p[i] = p[p[i]]; return i; }; for (let i = 0; i < g.idx.length; i += 3) { p[f(g.idx[i])] = f(g.idx[i + 1]); p[f(g.idx[i + 1])] = f(g.idx[i + 2]); } const id = new Map(); return compact(keepTris(g, a => { const r = f(a); if (!id.has(r)) id.set(r, id.size); return id.get(r) % every === 0; })); };
@@ -65,7 +67,7 @@ const islands = (g, every) => { compact(g); const p = Array.from({ length: g.pos
 function shirt(list) {
   let lo = 9, hi = -9; for (const g of list) for (let i = 1; i < g.pos.length; i += 3) { lo = Math.min(lo, g.pos[i]); hi = Math.max(hi, g.pos[i]); }
   const flat = { sleeves: [.1, .3], collar: [.1, .995], trim: [.1, .3] };
-  const g = simplify(join_(list.map(q => { for (let i = 0; i < q.uv.length / 2; i++) { const f = flat[q.mat.name]; q.uv[i * 2] = f ? f[0] : .5; q.uv[i * 2 + 1] = f ? f[1] : .06 + .9 * (q.pos[i * 3 + 1] - lo) / (hi - lo); } return q; })), 6500, .1);
+  const g = simplify(join_(list.map(q => { for (let i = 0; i < q.uv.length / 2; i++) { const f = flat[q.mat.name]; q.uv[i * 2] = f ? f[0] : .5; q.uv[i * 2 + 1] = f ? f[1] : .06 + .9 * (q.pos[i * 3 + 1] - lo) / (hi - lo); } return q; })), few(6500, 1400), .1);
   const body = i => g.uv[i * 2] > .3, n = g.pos.length / 3; // only front and back are wrapped; done after welding so the seam at the front can be split
   for (let i = 0; i < n; i++) if (body(i)) g.uv[i * 2] = .5 + Math.atan2(-g.pos[i * 3], at.Spine1.z - g.pos[i * 3 + 2]) / (Math.PI * 2) + 10;
   const extra = new Map(), src = []; // vertices left of the seam, repeated one turn further on
@@ -81,15 +83,36 @@ const [body] = part('Fitted body');
 const bare = i => { const b = strongest(body, i); if (/^(Head|Neck)$/.test(b) || /Hand|ForeArm/.test(b)) return true; const s = /^(Left|Right)Arm$/.exec(b); if (s) return along(body, i, b, s[1] + 'ForeArm') > .3; if (/Spine2|Shoulder/.test(b)) return body.pos[i * 3 + 1] > at.Neck.y - .075 && Math.abs(body.pos[i * 3]) < .11; return false; };
 keepTris(body, (a, b, c) => bare(a) && bare(b) && bare(c));
 const parts = {
-  skin: simplify(body, 15000, .35),
-  eyes: simplify(join_([...part('Right eye'), ...part('Left eye')]), 1500),
-  hair: compact(part('Baked hair cards')[0]),
-  lashes: join_([islands(vertexColor(part('Individual brow hairs')[0]), 2), islands(vertexColor(part('Articulated lashes')[0]), 2)]),
-  jeans: simplify(join_(part('Cargo jeans')), 7000, .1),
-  shoes: simplify(join_(part('Canvas high-tops').map(g => vertexColor(g))), 9000, .1),
+  skin: simplify(body, few(15000, 3000), .35),
+  eyes: simplify(join_([...part('Right eye'), ...part('Left eye')]), few(1500, 300)),
+  hair: lite ? islands(part('Baked hair cards')[0], 3) : compact(part('Baked hair cards')[0]),
+  lashes: join_([islands(vertexColor(part('Individual brow hairs')[0]), few(2, 5)), islands(vertexColor(part('Articulated lashes')[0]), few(2, 9))]),
+  jeans: simplify(join_(part('Cargo jeans')), few(7000, 1500), .1),
+  shoes: simplify(join_(part('Canvas high-tops').map(g => vertexColor(g))), few(9000, 1600), .1),
   tee: shirt(part('Tour tee')),
 };
 for (const g of [parts.jeans]) for (let i = 0; i < g.uv.length; i += 2) { const k = i / 2 * 3; g.uv[i] = (Math.atan2(g.pos[k] - Math.sign(g.pos[k]) * .09, g.pos[k + 2]) / Math.PI) * .5; g.uv[i + 1] = g.pos[k + 1]; }
+
+// ---- scalp=#rrggbb: colour the skin under short hair, so gaps between the strands don't look bald
+const scalp = opts.find(o => o.startsWith('scalp='))?.slice(6);
+if (scalp) {
+  const g = parts.skin, h = parts.hair, C = .009, cell = new Map(), key = (x, y, z) => `${Math.floor(x / C)},${Math.floor(y / C)},${Math.floor(z / C)}`, tint = new THREE.Color(scalp), under = [tint.r / .62, tint.g / .4, tint.b / .3]; // relative to the skin
+  for (let i = 0; i < h.pos.length; i += 3) { const k = key(h.pos[i], h.pos[i + 1], h.pos[i + 2]); cell.set(k, (cell.get(k) || 0) + 1); }
+  g.colN = 3; g.col = new Float32Array(g.pos.length).fill(1);
+  for (let i = 0; i < g.pos.length; i += 3) { if (g.pos[i + 1] < at.Head.y + .02) continue; let n = 0; for (const x of [-C, 0, C]) for (const y of [-C, 0, C]) for (const z of [-C, 0, C]) n += cell.get(key(g.pos[i] + x, g.pos[i + 1] + y, g.pos[i + 2] + z)) || 0; const k = THREE.MathUtils.smoothstep(n, 2, few(14, 7)) * .85; for (let c = 0; c < 3; c++) g.col[i + c] = 1 + (Math.min(1, under[c]) - 1) * k; }
+}
+
+// ---- body shape: swell the torso and limbs about their bones, the head about its joint, then scale everything
+{
+  const child = { Spine: 'Spine1', Spine1: 'Spine2', Spine2: 'Neck', Hips: 'Spine' }; for (const s of ['Left', 'Right']) Object.assign(child, { [s + 'Arm']: s + 'ForeArm', [s + 'ForeArm']: s + 'Hand', [s + 'UpLeg']: s + 'Leg', [s + 'Leg']: s + 'Foot' });
+  const how = bone.map(b => child[b] ? [at[b], at[child[b]].clone().sub(at[b]), (GIRTH - 1) * (/ForeArm|Leg$/.test(b) && !/UpLeg/.test(b) ? .5 : 1)] : null), H = bone.indexOf('Head'), q = new THREE.Vector3(), sum = new THREE.Vector3();
+  for (const g of Object.values(parts)) for (let i = 0; i < g.pos.length / 3; i++) {
+    v.fromArray(g.pos, i * 3); sum.set(0, 0, 0); let w = 0; for (let c = 0; c < 4; c++) w += g.jw[i * 4 + c];
+    for (let c = 0; c < 4; c++) { const b = g.ji[i * 4 + c], k = g.jw[i * 4 + c] / (w || 1), h = how[b]; if (!k) continue; if (b === H) sum.addScaledVector(q.subVectors(v, at.Head), k * (HEAD - 1)); else if (h) { q.subVectors(v, h[0]); q.addScaledVector(h[1], -q.dot(h[1]) / h[1].lengthSq()); sum.addScaledVector(q, k * h[2]); } }
+    v.add(sum).multiplyScalar(S_).toArray(g.pos, i * 3);
+  }
+  for (const m of new Set(world)) if (m) for (const e of [12, 13, 14]) m.elements[e] *= S_;
+}
 
 // ---- write, quantised
 const chunks = [], G = { asset: { version: '2.0', generator: 'go_kart shrink-character', copyright: J.asset.copyright }, extensionsUsed: ['KHR_mesh_quantization'], extensionsRequired: ['KHR_mesh_quantization'], scene: 0, scenes: [{ nodes: [0] }], nodes: [], meshes: [], skins: [], accessors: [], bufferViews: [], materials: [], textures: [], images: [], samplers: [{ magFilter: 9729, minFilter: 9987, wrapS: 10497, wrapT: 10497 }] };
@@ -99,16 +122,16 @@ const tmp = mkdtempSync(join(tmpdir(), 'kid-'));
 const image = (idx, vf, ext, args = []) => { const im = J.images[J.textures[idx].source], bv = J.bufferViews[im.bufferView], a = join(tmp, 'in.png'), o = join(tmp, 'out.' + ext); const png = bin.subarray(bv.byteOffset || 0, (bv.byteOffset || 0) + bv.byteLength); writeFileSync(a, png.subarray(0, png.lastIndexOf('IEND') + 8)); execFileSync('ffmpeg', ['-v', 'error', '-y', '-i', a, '-frames:v', '1', '-vf', vf, ...args, o]); const data = readFileSync(o); G.images.push({ mimeType: ext === 'jpg' ? 'image/jpeg' : 'image/png', bufferView: view(new Uint8Array(data)) }); G.textures.push({ source: G.images.length - 1, sampler: 0 }); console.log('  texture', ext, (data.length / 1024 | 0) + ' KB'); return { index: G.textures.length - 1 }; };
 const jpg = ['-q:v', '3', '-pix_fmt', 'yuvj444p'], M = J.materials, find = n => M.find(m => m.name === n), base = m => m.pbrMetallicRoughness.baseColorTexture.index;
 const mats = {
-  skin: { pbrMetallicRoughness: { baseColorTexture: image(base(find('Character surface')), 'scale=2048:1024', 'jpg', jpg), metallicFactor: 0, roughnessFactor: .62 }, normalTexture: image(find('Character surface').normalTexture.index, 'scale=1024:512', 'jpg', jpg) },
+  skin: { pbrMetallicRoughness: { baseColorTexture: image(base(find('Character surface')), few('scale=2048:1024', 'scale=512:256'), 'jpg', jpg), metallicFactor: 0, roughnessFactor: .62 }, normalTexture: image(find('Character surface').normalTexture.index, few('scale=1024:512', 'scale=256:128'), 'jpg', jpg) },
   eyes: { pbrMetallicRoughness: { baseColorTexture: image(base(find('Cornea and iris')), 'scale=256:256', 'jpg', jpg), metallicFactor: 0, roughnessFactor: .2 } },
-  hair: { pbrMetallicRoughness: { baseColorTexture: image(base(find('Fitted cards')), 'scale=512:512', 'png'), metallicFactor: 0, roughnessFactor: .7 }, alphaMode: 'MASK', alphaCutoff: .24, doubleSided: true },
+  hair: { pbrMetallicRoughness: { baseColorTexture: image(base(find('Fitted cards')), few('scale=512:512', 'scale=256:256'), 'png'), metallicFactor: 0, roughnessFactor: .7 }, alphaMode: 'MASK', alphaCutoff: .24, doubleSided: true },
   lashes: { pbrMetallicRoughness: { metallicFactor: 0, roughnessFactor: .8 }, doubleSided: true }, jeans: { pbrMetallicRoughness: { metallicFactor: 0 }, doubleSided: true }, shoes: { pbrMetallicRoughness: { metallicFactor: 0, roughnessFactor: .75 }, doubleSided: true }, tee: { pbrMetallicRoughness: { metallicFactor: 0 }, doubleSided: true },
 };
 rmSync(tmp, { recursive: true });
 // skeleton first; a skinned mesh ignores its own node transform, so quantised positions are undone in the bind matrices
-const idOf = new Map(), addBone = i => { const n = J.nodes[i], k = G.nodes.length, o = { name: n.name.replace(/^mixamorig:?/, '') }; G.nodes.push(o); idOf.set(i, k); for (const q of ['translation', 'rotation']) if (n[q]) o[q] = n[q]; const c = (n.children || []).filter(x => joints.includes(x)).map(addBone); if (c.length) o.children = c; return k; };
-G.nodes.push({ name: 'Kid', children: [] }); G.nodes[0].children.push(addBone(joints[0]));
-const R = 1.7, scale = M4().makeScale(R, R, R), ib = new Float32Array(joints.length * 16); joints.forEach((q, i) => world[q].clone().invert().multiply(scale).toArray(ib, i * 16));
+const idOf = new Map(), addBone = i => { const n = J.nodes[i], k = G.nodes.length, o = { name: n.name.replace(/^mixamorig:?/, '') }; G.nodes.push(o); idOf.set(i, k); if (n.translation) o.translation = n.translation.map(x => x * S_); if (n.rotation) o.rotation = n.rotation; const c = (n.children || []).filter(x => joints.includes(x)).map(addBone); if (c.length) o.children = c; return k; };
+G.nodes.push({ name: 'Kid', children: [], extras: { size: S_, girth: GIRTH, head: HEAD } }); G.nodes[0].children.push(addBone(joints[0]));
+const R = 2, scale = M4().makeScale(R, R, R), ib = new Float32Array(joints.length * 16); joints.forEach((q, i) => world[q].clone().invert().multiply(scale).toArray(ib, i * 16));
 G.skins.push({ joints: joints.map(i => idOf.get(i)), inverseBindMatrices: acc(ib, 'MAT4', 5126, joints.length) });
 let total = 0;
 for (const [name, g] of Object.entries(parts)) {

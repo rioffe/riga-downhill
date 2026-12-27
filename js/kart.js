@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { kartStats, clamp, lerp, mulberry32 } from './sim.js';
 import { tex, canvasTex, tiled, pbr } from './assets.js';
-import { makeDriver, hasDriver } from './driver.js';
+import { makeDriver, hasDriver, buildOf } from './driver.js';
 
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 const R = Math.random;
@@ -21,7 +21,7 @@ export function materials() {
     rope: std({ roughness: 1, map: canvasTex(32, 32, (g, w, h) => { g.fillStyle = '#c9b27c'; g.fillRect(0, 0, w, h); g.strokeStyle = '#7d6638'; g.lineWidth = 5; for (let i = -32; i < 64; i += 16) { g.beginPath(); g.moveTo(i, 32); g.lineTo(i + 32, 0); g.stroke(); } }, true) }),
     hessian: pbr('hessian_230', 2, 2, { side: THREE.DoubleSide }),
     denim: std({ map: tiled(tex.denim_fabric.diff, 3), normalMap: tiled(tex.denim_fabric.nor, 3), roughness: .95 }),
-    jeans: std({ map: tiled(tex.denim_fabric.diff, 3), normalMap: tiled(tex.denim_fabric.nor, 3), color: 0x9fb0d0, roughness: .95, side: THREE.DoubleSide }),
+    jeans: [0x9fb0d0, 0xe6ecf4, 0x5a5f70, 0xc2ab8c].map(color => std({ map: tiled(tex.denim_fabric.diff, 3), normalMap: tiled(tex.denim_fabric.nor, 3), color, roughness: .95, side: THREE.DoubleSide })), // indigo, washed, black, brown
     brick: pbr('red_brick_03', .5, .12),
     organic: std({ vertexColors: true, roughness: .58, envMapIntensity: 1.5 }),
     cloth: null,
@@ -99,6 +99,11 @@ function shirtTexture(a, b, num) {
   });
 }
 
+function glasses(head, m) { // thin wire frames, from the chemist on Brīvības iela
+  for (const s of [-1, 1]) { mesh(once('lens', () => new THREE.TorusGeometry(.0215, .0016, 6, 28)), m.dark, s * .031, GLASSES_Y, .108, head).rotation.y = s * .12; const a = mesh(once('temple', () => new THREE.CylinderGeometry(.0013, .0013, .1, 5).rotateX(Math.PI / 2)), m.dark, s * .063, GLASSES_Y + .004, .055, head); a.rotation.y = s * -.2; }
+  mesh(once('bridge', () => new THREE.CylinderGeometry(.0014, .0014, .02, 5).rotateZ(Math.PI / 2)), m.dark, 0, GLASSES_Y + .004, .111, head);
+}
+const GLASSES_Y = -.034;
 function headgear(look, head, { m, mine, knit, sleeve, trim }) {
   const hat = look.hat || 'helmet';
   if (hat === 'helmet') { // open-face scooter helmet with goggles pushed up
@@ -130,7 +135,7 @@ export function makeKid(look) {
   const trim = mine(new THREE.MeshPhysicalMaterial({ color: look.b, roughness: .38, clearcoat: .6, clearcoatRoughness: .25 }));
   if (look.driver) {
     shirt.side = THREE.DoubleSide;
-    const d = makeDriver(look, { shirt, denim: m.jeans }, h => { h.scale.setScalar(1.04); headgear(look, h, { m, mine, knit, sleeve, trim }); });
+    const d = makeDriver(look, { shirt, denim: m.jeans[look.driver === true ? 0 : (look.seed || 0) % 4] }, (h, size) => { h.scale.setScalar(1.04 * size); if (look.glasses) glasses(h, m); headgear(look, h, { m, mine, knit, sleeve, trim }); });
     if (d) return { ...d, dispose() { d.dispose(); for (const x of own) { x.map?.dispose(); x.normalMap?.dispose(); x.dispose(); } } };
   }
   mesh(once('torso', () => loft(ease([[-.05, .0005, .0005], [-.045, .10, .08], [.02, .125, .092], [.12, .118, .083, .006], [.22, .135, .09, .008], [.30, .148, .086, .002], [.345, .125, .07, -.004], [.375, .068, .054, -.006], [.392, .05, .046, -.006], [.388, .001, .001, -.006]]), 28)), shirt, 0, 0, 0, torso);
@@ -283,7 +288,7 @@ export function makeKart(c) {
   axle(rearZ); const front = axle(frontZ);
   mesh(cyl(.02, .02, .008, 20), m.steel, 0, .096, 0, front); mesh(cyl(.0125, .0125, .02, 6), m.steel, 0, .106, 0, front); // king-pin
   // the skinned driver sits where his back meets the backrest and his soles meet the board under the nose plate
-  const sits = c.driver && hasDriver(), restZ = frontZ + .07, seatZ = Math.max(rearZ + .06, frontZ - (sits ? SEAT.reach : .74)), backZ = seatZ - .165;
+  const sits = hasDriver(c), fit = buildOf(c), thick = fit.size * (1 + (fit.girth - 1) * .8), restZ = frontZ + .07, seatZ = Math.max(rearZ + .06, frontZ - (sits ? SEAT.reach * fit.size : .74)), backZ = seatZ - .165;
   const backT = lacquer(plateTexture(c)), back = mesh(once('back', () => { const s = new THREE.Shape(); s.moveTo(-.23, -.17); s.lineTo(.23, -.17); s.lineTo(.23, .11); s.quadraticCurveTo(.23, .17, .17, .18); s.lineTo(-.17, .18); s.quadraticCurveTo(-.23, .17, -.23, .11); s.closePath(); const g = new THREE.ExtrudeGeometry(s, { depth: .016, bevelEnabled: true, bevelSize: .002, bevelThickness: .002, bevelSegments: 1 }), p = g.attributes.position, uv = g.attributes.uv; for (let i = 0; i < g.groups[0].count; i++) uv.setXY(i, .5 - p.getX(i) / .46, (p.getY(i) + .17) / .35); return g; }), [backT, m.plyEdge], 0, deckY + .185, backZ - .02, group); back.rotation.x = -.2;
   for (const x of [-.17, .17]) { const b = mesh(rbox(.03, .24, .03), m.beam, x, deckY + .09, backZ - .09, group); b.rotation.x = .62; }
   // side rails and painted nose plate
@@ -303,7 +308,7 @@ export function makeKart(c) {
   // soft contact shadow
   const blob = new THREE.Mesh(once('blobG', () => new THREE.PlaneGeometry(1.15, 1)), once('blobM', () => new THREE.MeshBasicMaterial({ map: blobTex(), transparent: true, depthWrite: false, opacity: .75, polygonOffset: true, polygonOffsetFactor: -6, polygonOffsetUnits: -6 }))); blob.rotation.x = -Math.PI / 2; blob.scale.y = len * 1.2; blob.position.set(0, .012, 0); blob.renderOrder = 2; group.add(blob);
 
-  const kid = makeKid(c); kid.group.position.set(0, deckY + .098 + (sits ? SEAT.y : 0), seatZ + (sits ? SEAT.z : 0)); group.add(kid.group);
+  const kid = makeKid(c); kid.group.position.set(0, deckY + (sits ? (.098 + SEAT.y) * thick : .098), seatZ + (sits ? (.165 + SEAT.z) * thick - .165 : 0)); group.add(kid.group);
   const hy = kid.group.position.y, ropes = [0, 1].map(() => mesh(ropeGeometry(), m.rope, 0, 0, 0, group)); ropes.forEach(q => { q.name = 'rope'; q.frustumCulled = false; own.push(q.geometry); });
   const knot = once('knot', () => new THREE.SphereGeometry(.0135, 10, 8).scale(1, .85, 1)), ends = ropes.map(() => mesh(knot, m.rope, 0, 0, 0, group)); // the tails end in a knot
   for (const x of [-KNOT.x, KNOT.x]) { mesh(knot, m.rope, x, KNOT.y, KNOT.z, front); for (const d of [-.006, .006]) mesh(once('lash', () => new THREE.TorusGeometry(.038, .0065, 6, 20).rotateY(Math.PI / 2).scale(1, .85, 1.12)), m.rope, x + d, .014, 0, front); }
@@ -313,7 +318,7 @@ export function makeKart(c) {
   function sit(del, sx) {
     const a = lerp(SEAT.sole, 1.4, brake), ca = Math.cos(a), sa = Math.sin(a), kz = kid.group.position.z, edge = .125, deck = .01;
     toe.set(0, ca, sa); sole.set(0, -sa, ca); P.sole = sole;
-    const heelY = deckY + deck, heelZ = restZ - (edge - deck) * Math.tan(SEAT.sole), up = SEAT.heel, off = SEAT.ankle;
+    const heelY = deckY + deck, heelZ = restZ - (edge - deck) * Math.tan(SEAT.sole), up = SEAT.heel * fit.size, off = SEAT.ankle * fit.size;
     const y0 = heelY + ca * up + sa * off, z0 = heelZ + sa * up - ca * off, y1 = .01 + ca * up + sa * off, z1 = kz + .5;
     for (const [f, s] of [[fL, 1], [fR, -1]]) f.set(s * lerp(.085, .36, brake), lerp(y0, y1 + s * sx, brake) - hy + Math.sin(brake * Math.PI) * .1, lerp(z0, z1, brake) - kz);
     P.kneeOut = lerp(.12, .3, brake); P.hips = P.pitch = SEAT.back; P.twist = -del * .15; P.lean = -lean * .25; P.headPitch = -SEAT.back + .04;

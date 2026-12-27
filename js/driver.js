@@ -1,17 +1,28 @@
-// The player's driver: a skinned character made in Humanoit, posed with the same targets as the modelled kids.
-// assets/kid.glb is optional. Without it makeDriver returns null and the kart keeps its modelled kid.
+// Skinned characters made in Humanoit, posed with the same targets as the modelled kids. All of them are optional:
+// assets/kid.glb drives the player's kart, assets/people/index.json lists the rest, e.g. ["andris", "ilze"], each with a
+// full andris.glb for the karts and a light andris-lite.glb for the roadside. Whoever is missing stays a modelled kid.
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { clone } from 'three/addons/utils/SkeletonUtils.js';
 
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z), Q = () => new THREE.Quaternion();
-const PALM = .065, SOLE = .058; // how far the grip sits past the wrist, and the foot target past the ankle
-let source = null, hatHair = null;
+const PALM_ = .065, SOLE_ = .058; // how far the grip sits past the wrist, and the foot target past the ankle
+const sources = new Map(), hatHair = new Map();
+/** Which model a look gets: its `driver` (true is the player), light if `lite`. */
+const keyOf = look => look.driver === true ? 'kid' : look.driver ? look.driver + (look.lite ? '-lite' : '') : '';
+/** How a model was reshaped: {size, girth, head}. */
+export const buildOf = look => ({ size: 1, girth: 1, head: 1, ...shape(sources.get(keyOf(look))) });
+const shape = s => { let u; s?.traverse(o => { if (o.userData.size) u = o.userData; }); return u; };
+export let people = []; // ids with a model, for the crowd to draw from
 
-export const hasDriver = () => !!source;
+export const hasDriver = look => sources.has(keyOf(look));
 export async function loadDriver() {
-  try { source = (await new GLTFLoader().loadAsync(new URL('../assets/kid.glb', import.meta.url).href)).scene; }
-  catch { console.info('No assets/kid.glb, using the modelled driver.'); }
+  const url = f => new URL('../assets/' + f, import.meta.url).href, loader = new GLTFLoader();
+  const load = (key, f) => loader.loadAsync(url(f)).then(g => { sources.set(key, g.scene); return true; }, () => { console.info(`No assets/${f}, using a modelled kid.`); return false; });
+  const rest = fetch(url('people/index.json')).then(r => r.ok ? r.json() : []).catch(() => []).then(async ids => {
+    const ok = await Promise.all(ids.map(async id => (await Promise.all([load(id, `people/${id}.glb`), load(id + '-lite', `people/${id}-lite.glb`)])).every(Boolean))); people = ids.filter((_, i) => ok[i]);
+  });
+  await Promise.all([load('kid', 'kid.glb'), rest]);
 }
 
 /** Rotation taking a rest frame (direction, pole) to a posed one. */
@@ -22,10 +33,10 @@ const basis = (dir, pole, q) => {
 basis.x = V(); basis.y = V(); basis.z = V(); basis.m = new THREE.Matrix4();
 
 /** Hair pressed flat where a hat covers it. `c` is the hat's centre in the rest pose. */
-function flattened(geo, c) {
+function flattened(geo, c, s) {
   const g = geo.clone(), p = g.attributes.position, v = V();
   for (let i = 0; i < p.count; i++) {
-    v.fromBufferAttribute(p, i).sub(c); const r = Math.hypot(v.x / .098, v.y / .112, v.z / .116), k = THREE.MathUtils.smoothstep(v.y, -.045, .0);
+    v.fromBufferAttribute(p, i).sub(c); const r = Math.hypot(v.x / .098, v.y / .112, v.z / .116) / s, k = THREE.MathUtils.smoothstep(v.y, -.045 * s, .0);
     if (r > 1) v.multiplyScalar(THREE.MathUtils.lerp(1, 1 / r, k)); v.add(c); p.setXYZ(i, v.x, v.y, v.z);
   }
   return g;
@@ -35,19 +46,20 @@ function flattened(geo, c) {
  *  `sole` (the way the soles face) the feet targets are the ankles, so a foot can be planted on something.
  *   mats: {shirt, denim}; dress(head) adds the headgear. */
 export function makeDriver(look, mats, dress) {
-  if (!source) return null;
+  const key = keyOf(look), source = sources.get(key); if (!source) return null;
+  const build = buildOf(look), PALM = PALM_ * build.size, SOLE = SOLE_ * build.size, hs = build.size * build.head;
   const group = new THREE.Group(), model = clone(source), B = {}, rest = {}, at = {}, own = []; group.add(model); model.updateMatrixWorld(true);
   model.traverse(o => { if (o.isBone || /^(Hips|Spine|Head|Neck)/.test(o.name)) { B[o.name] = o; rest[o.name] = o.getWorldQuaternion(Q()); at[o.name] = o.getWorldPosition(V()); } });
-  const hips = at.Hips.clone(); model.position.sub(hips); // origin at the hips, like the modelled kid
-  const skull = at.Head.clone().add(V(0, .098, .004)), hatted = (look.hat || 'helmet') !== 'none';
+  const hips = at.Hips.clone(); const lift = look.stands ? hips.y - .79 : 0; model.position.sub(hips).y += lift; // origin at the hips, like the modelled kid; on their feet, taller ones have higher hips
+  const skull = at.Head.clone().add(V(0, .098, .004).multiplyScalar(hs)), hatted = (look.hat || 'helmet') !== 'none';
   model.traverse(o => {
     if (!o.isMesh) return; o.castShadow = o.receiveShadow = true; o.frustumCulled = false;
     if (o.name === 'tee') o.material = mats.shirt; else if (o.name === 'jeans') o.material = mats.denim;
     if (o.name === 'eyes' || o.name === 'lashes') o.castShadow = false;
-    if (o.name === 'hair' && hatted) o.geometry = hatHair ||= flattened(o.geometry, skull);
+    if (o.name === 'hair' && hatted) { if (!hatHair.has(key)) hatHair.set(key, flattened(o.geometry, skull, hs)); o.geometry = hatHair.get(key); }
   });
   // headgear hangs from the skull, upright in the rest pose
-  const head = new THREE.Group(); head.quaternion.copy(rest.Head).invert(); head.position.copy(skull).sub(at.Head).applyQuaternion(head.quaternion); B.Head.add(head); dress(head);
+  const head = new THREE.Group(); head.quaternion.copy(rest.Head).invert(); head.position.copy(skull).sub(at.Head).applyQuaternion(head.quaternion); B.Head.add(head); dress(head, hs);
 
   // Bones are turned in the driver's own space, parents first.
   const now = {}, q = Q(), e = new THREE.Euler();
@@ -78,7 +90,7 @@ export function makeDriver(look, mats, dress) {
   const SP = ['Spine', 'Spine1', 'Spine2'], spOff = [at.Spine.clone().sub(hips), at.Spine1.clone().sub(at.Spine), at.Spine2.clone().sub(at.Spine1)], pole = V(), front = V(0, 1, .25), down = V(0, -.6, 0);
   function pose(p) {
     full.setFromEuler(e.set(p.pitch || 0, p.twist || 0, p.lean || 0)); tilt.setFromEuler(e.set(p.hips || 0, 0, 0)); turn('Hips', '', tilt);
-    sh.set(0, 0, 0); SP.forEach((n, i) => { t.copy(spOff[i]).applyQuaternion(i ? bend : tilt); sh.add(t); bend.copy(tilt).slerp(full, (i + 1) / 3); turn(n, i ? SP[i - 1] : 'Hips', bend); });
+    sh.set(0, lift, 0); SP.forEach((n, i) => { t.copy(spOff[i]).applyQuaternion(i ? bend : tilt); sh.add(t); bend.copy(tilt).slerp(full, (i + 1) / 3); turn(n, i ? SP[i - 1] : 'Hips', bend); });
     const chest = pose.c.copy(sh);
     R1.setFromEuler(e.set(p.headPitch ?? -(p.pitch || 0) * .8, p.look || 0, -(p.lean || 0) * .8)); R1.premultiply(full); R2.copy(full).slerp(R1, .4); turn('Neck', 'Spine2', R2); turn('Head', 'Neck', R1);
     for (const [k, s] of [['L', 1], ['R', -1]]) {
@@ -89,7 +101,7 @@ export function makeDriver(look, mats, dress) {
         basis(lo, t.copy(p['rope' + k]).add(down), R3).multiply(l.H); lo.normalize(); t.set(0, 0, -1).applyQuaternion(R3).addScaledVector(pv, 1); basis(lo, t, R2).multiply(l.A2); turn(l.arm[1], l.arm[0], R2); turn(l.arm[2], l.arm[1], R3);
         p['grip' + k].copy(l.grip).applyQuaternion(R3).add(t.copy(sh).add(up)).addScaledVector(lo, l.a2 - PALM); p['ax' + k].copy(l.across).applyQuaternion(R3);
       } else { turn(l.arm[1], l.arm[0], R2); turn(l.arm[2], l.arm[1], R2); }
-      solve(hip.copy(l.hip).applyQuaternion(tilt), p['foot' + k], l.l1, p.sole ? l.l2 : l.l2 + SOLE, pole.set(s * (p.kneeOut ?? .25), p.kneeUp ?? 1, p.kneeFwd ?? .2));
+      hip.copy(l.hip).applyQuaternion(tilt).y += lift; solve(hip, p['foot' + k], l.l1, p.sole ? l.l2 : l.l2 + SOLE, pole.set(s * (p.kneeOut ?? .25), p.kneeUp ?? 1, p.kneeFwd ?? .2));
       turn(l.leg[0], 'Hips', basis(up, pv, R1).multiply(l.L1)); turn(l.leg[1], l.leg[0], basis(lo, pv, R2).multiply(l.L2)); turn(l.leg[2], l.leg[1], basis(p.sole || lo, p.toe || front, R3).multiply(l.F));
     }
   }
