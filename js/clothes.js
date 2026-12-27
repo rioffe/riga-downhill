@@ -166,68 +166,94 @@ const leggings = (jeans, k, at) => reshaped(jeans.geometry, k, v => {
   const f = v.y > kn.y ? lerp(.74, .97, smooth(v.y, kn.y + .05, up.y + .02)) : lerp(.5, .74, smooth(v.y, ft.y + .04, kn.y + .02)); v.x = cx + (v.x - cx) * f; v.z = cz + (v.z - cz) * f;
 });
 
-// A leg by height: half its width, and how far it reaches forward and back from the line through the joints.
-const LEG = [[.62, .056, .058, .058], [.52, .051, .053, .053], [.455, .0455, .048, .045], [.42, .0445, .049, .041], [.385, .041, .044, .041], [.34, .042, .039, .049], [.29, .0405, .037, .05], [.24, .035, .034, .043], [.19, .029, .03, .034], [.15, .026, .028, .029], [.12, .0255, .028, .028], [.075, .025, .028, .027], [.035, .016, .018, .017]];
-/** How much of the leg goes with the foot at each height: the ankle bends as the shoe does. */
-function ankle(shoes, k) {
-  const { position: P, skinIndex: I, skinWeight: W } = shoes.geometry.attributes, foot = shoes.skeleton.bones.map(b => /Foot|Toe/.test(b.name)), bins = {}; for (let i = 0; i < P.count; i++) { const e = bins[Math.round(P.getY(i) * k / .02)] ||= [0, 0]; for (let c = 0; c < 4; c++) if (foot[comp(I, i, c)]) e[0] += comp(W, i, c); e[1]++; }
-  return y => { const u = y / .02, a = Math.floor(u), g = q => bins[q] ? bins[q][0] / bins[q][1] : q > 4 ? 0 : 1; return lerp(g(a), g(a + 1), u - a); };
+// The bare left leg from just above the knee down (tools/legs.mjs), and where its joints are.
+const LEG = { knee: [.1021, .0156, .4164], ankle: [.1174, .0023, .0705], toe: [.1362, .1136, .0151], hip: [.0849, .0232, .7842] }; let LEGS = null;
+export function setLegs(scene) {
+  let g; scene.traverse(o => { if (o.isMesh) g = o.geometry; }); const { position: P, normal: N, color: C, skinWeight: W } = g.attributes, n = P.count;
+  LEGS = { idx: Array.from(g.index.array), p: [], n: [], c: [], w: [] }; for (let i = 0; i < n; i++) { LEGS.p.push(V().fromBufferAttribute(P, i)); LEGS.n.push(V().fromBufferAttribute(N, i).normalize()); LEGS.c.push([0, 1, 2].map(c => comp(C, i, c))); LEGS.w.push([0, 1, 2, 3].map(c => comp(W, i, c))); }
 }
-/** Both legs, modelled round the joints, from inside the clothes down into the shoes. sock: how high it comes; it stands a little off the skin. */
-function shins(jeans, shoes, k, at, sock, thick, down = .075) {
-  const names = jeans.skeleton.bones.map(b => b.name), pos = [], ji = [], jw = [], idx = [], n = 28, ys = []; for (let y = .62; y > down; y -= .0125) ys.push(y); if (sock > down) ys.push(sock + .0015, sock - .0015); ys.sort((a, b) => b - a);
-  const bend = ankle(shoes, k);
-  for (const S of ['Left', 'Right']) {
-    const up = at[S + 'UpLeg'], kn = at[S + 'Leg'], ft = at[S + 'Foot'], base = pos.length / 3, id = [S + 'UpLeg', S + 'Leg', S + 'Foot'].map(q => names.indexOf(q));
-    ys.forEach((y, j) => {
-      let q = 0; while (q < LEG.length - 2 && LEG[q + 1][0] > y) q++; const u = Math.min(1, Math.max(0, (LEG[q][0] - y) / (LEG[q][0] - LEG[q + 1][0]))), e = u * u * (3 - 2 * u) * .5 + u * .5, f = [1, 2, 3].map(c => lerp(LEG[q][c], LEG[q + 1][c], e) * thick + (y < sock ? .0022 : 0)), [a, b] = y > kn.y ? [up, kn] : [kn, ft], t = (a.y - y) / (a.y - b.y), cx = lerp(a.x, b.x, t), cz = lerp(a.z, b.z, t), th = smooth(y, kn.y - .05, kn.y + .05), fo = (1 - th) * bend(y);
-      for (let i = 0; i <= n; i++) { const g = i / n * 2 * PI, c = Math.cos(g); pos.push((cx + Math.sin(g) * f[0]) / k, y / k, (cz + c * (c > 0 ? f[1] : f[2])) / k); ji.push(...id, 0); jw.push(th, 1 - th - fo, fo, 0); if (i && j) { const o = base + j * (n + 1) + i, p = o - n - 1; idx.push(p - 1, o - 1, p, p, o - 1, o); } }
-    });
-  }
-  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(ji, 4)); g.setAttribute('skinWeight', new THREE.Float32BufferAttribute(jw, 4)); g.setIndex(idx); g.computeVertexNormals();
-  const N = g.attributes.normal, v = V(); for (let a = 0; a < N.count; a += n + 1) { const b = a + n; v.set(N.getX(a) + N.getX(b), N.getY(a) + N.getY(b), N.getZ(a) + N.getZ(b)).normalize(); N.setXYZ(a, v.x, v.y, v.z); N.setXYZ(b, v.x, v.y, v.z); } return g;
+export const hasLegs = () => !!LEGS;
+/** The left leg fitted to a kid's joints `at`: slim is how thick it is, `sock` how high a sock comes (it stands a little off the skin), and nothing is kept below `low`,
+ *  inside a shoe, where it narrows so as not to poke through. */
+function leg(at, slim, sock, low) {
+  const { hip, knee, ankle, toe } = LEG, d = (q, r) => [q.x - r[0], q.z - r[1]], H = d(at.LeftUpLeg, hip), K = d(at.LeftLeg, knee), A = d(at.LeftFoot, ankle), T = d(at.LeftToeBase, toe), mix = (a, b, t) => a.map((x, i) => lerp(x, b[i], t)), keep = [];
+  const p = LEGS.p.map((q, i) => {
+    const foot = smooth(q.y, .1, .045), up = q.y > knee[2], t = up ? (q.y - knee[2]) / (hip[2] - knee[2]) : Math.max(0, (q.y - ankle[2]) / (knee[2] - ankle[2])), c = up ? mix(knee, hip, t) : mix(ankle, knee, t), m = up ? mix(K, H, t) : mix(A, K, t), f = Math.min(1, Math.max(0, (q.z - ankle[1]) / (toe[1] - ankle[1]))), mf = mix(A, T, f), cf = lerp(ankle[0], toe[0], f), wide = lerp(slim, 1, .55);
+    const v = V(lerp(c[0] + m[0] + (q.x - c[0]) * slim, cf + mf[0] + (q.x - cf) * wide, foot), q.y, lerp(c[1] + m[1] + (q.z - c[1]) * slim, q.z + mf[1], foot)), thin = low > 0 ? .3 * smooth(q.y, low + .035, low - .01) : 0; v.x = lerp(v.x, c[0] + m[0], thin); v.z = lerp(v.z, c[1] + m[1], thin); return v.addScaledVector(LEGS.n[i], q.y < sock + .004 ? .0024 * smooth(q.y, sock + .004, sock - .004) : 0);
+  });
+  for (let i = 0; i < LEGS.idx.length; i += 3) { const t = LEGS.idx.slice(i, i + 3); if (t.some(q => p[q].y > low)) keep.push(...t); } return { p, idx: keep, c: LEGS.c, w: LEGS.w, n: LEGS.n };
 }
+/** Both sides of something made for the left: points in metres, weights for UpLeg, Leg, Foot and ToeBase. */
+function pair({ p, idx, c, w, n }, skeleton, k) {
+  const names = skeleton.bones.map(b => b.name), pos = [], nor = [], col = [], ji = [], jw = [], ix = [], used = [...new Set(idx)], to = new Map(used.map((q, i) => [q, i]));
+  [['Left', 1], ['Right', -1]].forEach(([S, s], side) => { const b = ['UpLeg', 'Leg', 'Foot', 'ToeBase'].map(q => names.indexOf(S + q)); for (const q of used) { pos.push(s * p[q].x / k, p[q].y / k, p[q].z / k); if (n) nor.push(s * n[q].x, n[q].y, n[q].z); col.push(...c[q]); ji.push(...b); jw.push(...w[q]); } for (let i = 0; i < idx.length; i += 3) { const [x, y, z] = [0, 1, 2].map(e => to.get(idx[i + e]) + side * used.length); ix.push(x, ...(s > 0 ? [y, z] : [z, y])); } });
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); g.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(ji, 4)); g.setAttribute('skinWeight', new THREE.Float32BufferAttribute(jw, 4)); g.setIndex(ix); if (n) g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3)); else g.computeVertexNormals(); return g;
+}
+/** The convex outline of flat points, anticlockwise. */
+function outline(l) {
+  l = l.slice().sort((a, b) => a[0] - b[0] || a[1] - b[1]); const half = q => { const o = []; for (const c of q) { while (o.length > 1) { const [a, b] = o.slice(-2); if ((b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]) <= 0) o.pop(); else break; } o.push(c); } o.pop(); return o; }; return [...half(l), ...half(l.reverse())];
+}
+/** Where a ray from o, inside a convex outline, leaves it. */
+const leave = (ring, o, a) => { const dx = Math.cos(a), dy = Math.sin(a); let far = 0; ring.forEach((p, i) => { const q = ring[(i + 1) % ring.length], ex = q[0] - p[0], ey = q[1] - p[1], det = dx * ey - dy * ex; if (Math.abs(det) < 1e-12) return; const t = ((p[0] - o[0]) * ey - (p[1] - o[1]) * ex) / det, u = ((p[0] - o[0]) * dy - (p[1] - o[1]) * dx) / det; if (t > 0 && u >= -1e-6 && u <= 1 + 1e-6) far = Math.max(far, t); }); return far; };
+/** The way a foot points: { u, w } of a point, across and along it from the ankle, and back again. */
+function facing(L, at) {
+  const low = L.p.filter(q => q.y < .04), back = Math.min(...low.map(q => q.z)), mean = f => { const l = low.filter(f), v = V(); for (const q of l) v.add(q); return v.divideScalar(l.length); }, heel = mean(q => q.z < back + .03), ball = mean(q => Math.abs(q.z - at.LeftToeBase.z) < .012), d = ball.sub(heel).setY(0).normalize(), O = heel.clone().addScaledVector(d, at.LeftFoot.z - heel.z).setY(0);
+  return { to: q => { const x = q.x - O.x, z = q.z - O.z; return V(x * d.z - z * d.x, q.y, x * d.x + z * d.z); }, from: q => V(O.x + q.x * d.z + q.z * d.x, q.y, O.z - q.x * d.x + q.z * d.z) };
+}
+/** The front of a sock, drawn over the toes. Joins the leg it is given. */
+function toecap(L, at, room = .0012) {
+  const F = facing(L, at), q = L.p.map(F.to), end = Math.max(...q.filter(v => v.y < .06).map(v => v.z)), M = 34, n = 32, W0 = .068, rows = [];
+  for (let i = 0; i <= M; i++) { const z = lerp(W0, end - .0015, 1 - (1 - i / M) ** 1.5), l = []; for (let t = 0; t < L.idx.length; t += 3) { const v = [0, 1, 2].map(c => q[L.idx[t + c]]); if (v[0].y > .12) continue; for (let c = 0; c < 3; c++) { const a = v[c], b = v[(c + 1) % 3]; if ((a.z - z) * (b.z - z) < 0) { const f = (z - a.z) / (b.z - a.z); l.push([lerp(a.x, b.x, f), lerp(a.y, b.y, f)]); } } }
+    const ring = outline(l), o = [0, 1].map(c => (Math.min(...ring.map(p => p[c])) + Math.max(...ring.map(p => p[c]))) / 2), off = i ? room * Math.min(1, i / 5) : -.0015; rows.push(Array.from({ length: n }, (_, j) => { const a = j / n * 2 * PI, r = leave(ring, o, a) + off; return V(o[0] + Math.cos(a) * r, o[1] + Math.sin(a) * r, z); })); }
+  for (let t = 0; t < 5; t++) { const was = rows.map(l => l.map(v => v.clone())); for (let i = 2; i < M; i++) for (let j = 0; j < n; j++) { const m = was[i - 1][j].clone().add(was[i + 1][j]).multiplyScalar(.5), v = rows[i][j]; v.x = lerp(v.x, m.x, .5); v.y = lerp(v.y, m.y, .5); } }
+  const last = rows[M], c = V(); for (const v of last) c.add(v); c.divideScalar(n); for (const [f, z] of [[.8, .0026], [.45, .0044], [.02, .005]]) rows.push(last.map(v => v.clone().lerp(c, 1 - f).setZ(last[0].z + z)));
+  const base = L.p.length, p = L.p.slice(), idx = [], w = L.w.slice(), col = L.c.slice(), nor = L.n.slice(), a = V(), b = V(), at_ = (i, j) => rows[Math.min(rows.length - 1, Math.max(0, i))][(j + n) % n];
+  for (let i = 0; i < L.idx.length; i += 3) { const t = L.idx.slice(i, i + 3); if (t.some(e => q[e].z < W0 + .003 || q[e].y > .12)) idx.push(...t); } // the toes themselves go
+  rows.forEach((l, i) => l.forEach((v, j) => { p.push(F.from(v)); col.push([.8, .8, .8]); w.push(L.w[nearest(L, F.from(v))]); a.subVectors(at_(i, j + 1), at_(i, j - 1)).cross(b.subVectors(at_(i + 1, j), at_(i - 1, j))); if (a.lengthSq() < 1e-14) a.set(0, 0, 1); a.normalize(); const o = F.from(V()); nor.push(F.from(a).sub(o).normalize()); if (i) { const e = base + i * n + j, f = base + i * n + (j + 1) % n; idx.push(e - n, f - n, e, e, f - n, f); } }));
+  return { p, idx, w, c: col, n: nor };
+}
+/** The ribbed top of a sock at height y, standing a little off the leg. */
+function welt(L, at, y) {
+  const n = 40, t = (y - at.LeftFoot.y) / (at.LeftLeg.y - at.LeftFoot.y), O = V(lerp(at.LeftFoot.x, at.LeftLeg.x, t), 0, lerp(at.LeftFoot.z, at.LeftLeg.z, t)), ray = new THREE.Ray(), hit = V(), T = []; for (let i = 0; i < L.idx.length; i += 3) { const v = [0, 1, 2].map(c => L.p[L.idx[i + c]]); if (Math.min(v[0].y, v[1].y, v[2].y) < y && Math.max(v[0].y, v[1].y, v[2].y) > y - .02) T.push(v); }
+  const p = L.p.slice(), idx = L.idx.slice(), w = L.w.slice(), c = L.c.slice(), N = L.n.slice(), base = p.length, rows = [[-.0175, -.001, -.5], [-.016, .0012, -.5], [-.013, .0019, 0], [-.004, .0021, 0], [-.0012, .0016, .7], [-.0006, .0004, 1], [-.0006, -.004, 1]];
+  rows.forEach(([dy, off, up], i) => { for (let j = 0; j < n; j++) { const a = j / n * 2 * PI, d = V(Math.sin(a), 0, Math.cos(a)); ray.origin.copy(O).setY(y + Math.min(dy, -.003)); ray.direction.copy(d); let r = .02; for (const v of T) if (ray.intersectTriangle(...v, false, hit)) r = Math.max(r, hit.distanceTo(ray.origin)); const v = O.clone().setY(y + dy).addScaledVector(d, r + off); p.push(v); w.push(L.w[nearest(L, v, 1)]); c.push([.8, .8, .8]); N.push(d.clone().setY(up).normalize()); if (i) { const e = base + i * n + j, f = base + i * n + (j + 1) % n; idx.push(e - n, f - n, e, e, f - n, f); } } });
+  return { p, idx, w, c, n: N };
+}
+const nearest = (L, v, high = .16) => { let best = 9, i = 0; for (let q = 0; q < L.p.length; q++) { const p = L.p[q]; if (p.y > high) continue; const d = p.distanceToSquared(v); if (d < best) { best = d; i = q; } } return i; };
 
-/** The colour of a model's arms, for skin that has no texture of its own. */
-
-// A foot from heel to toe: where along it, half its width, the underside and the top. The second list ends in a sock's round toe.
-const FOOT = [[-.0448, .0001, .0275, .0285], [-.0445, .004, .02, .036], [-.043, .013, .012, .05], [-.038, .0215, .006, .062], [-.028, .027, .003, .078], [-.012, .0295, .002, .096], [.01, .0305, .002, .102], [.028, .031, .002, .093], [.046, .032, .004, .077], [.07, .034, .004, .06], [.095, .037, .003, .046], [.118, .039, .002, .036], [.136, .0385, .002, .029]];
-const BARE = [...FOOT, [.147, .036, .003, .024], [.154, .028, .006, .019], [.157, .01, .01, .014], [.1575, .0001, .0118, .0122]], SOCKED = [...FOOT, [.152, .0365, .002, .026], [.167, .031, .002, .0235], [.177, .0225, .004, .02], [.182, .012, .007, .016], [.1835, .003, .011, .013], [.1838, .0001, .0118, .0122]];
-const TOES = [[-.0245, .0118, .131, .184], [-.0045, .0082, .134, .183], [.0095, .0076, .13, .175], [.0222, .0072, .122, .165], [.0335, .0074, .112, .152]]; // to the side, half its width, root, tip
-/** Sandals with the feet in them: { foot, shoe, buckle }. The shoe is a sole of two layers, a heel piece and straps that lie over the foot. */
-function sandal(shoes, legs, k, at, socked) {
-  const names = shoes.skeleton.bones.map(b => b.name), bend = ankle(shoes, k), axis = z => at.LeftFoot.x + .003 + z * .085, id = S => ['Leg', 'Foot', 'ToeBase'].map(q => names.indexOf(S + q));
-  const make = () => ({ pos: [], col: [], idx: [] }), foot = make(), shoe = make(), buckle = make(), put = (M, x, y, z, c) => { M.pos.push(x, y, z); M.col.push(c.r, c.g, c.b); }, C = c => new THREE.Color(c), white = C('#fff');
-  const net = (M, base, rows, cols) => { for (let i = 1; i < rows; i++) for (let j = 1; j < cols; j++) { const o = base + i * cols + j, p = o - cols; M.idx.push(p - 1, p, o - 1, p, o, o - 1); } }; // rows run along, columns round
-  const n = 32, skew = (u, z, by = .03) => z - by * smooth(u, -.012, .036) * smooth(z, .1, .15) * (socked ? .8 : 1), fat = socked ? .0018 : 0;
-  { const L = socked ? SOCKED : BARE, curve = new THREE.CatmullRomCurve3(L.map(q => V(q[1], q[2], q[3]))), along = new THREE.CatmullRomCurve3(L.map(q => V(q[0], 0, 0))), N = 64;
-    for (let i = 0; i <= N; i++) { const q = curve.getPoint(i / N), z = along.getPoint(i / N).x, h = q.z - q.y; for (let j = 0; j <= n; j++) { const t = j / n * 2 * PI, c = Math.cos(t), e = Math.sin(t), up = e > 0, u = Math.sign(c) * Math.abs(c) ** (up ? .9 : .6) * Math.max(0, q.x) * (1 + fat / .03); put(foot, axis(z) + u, q.y + h * .36 + (up ? e ** .95 * (h * .64 + fat) : -((-e) ** .6) * h * .36), skew(u, z), white); } } net(foot, 0, N + 1, n + 1); }
-  const T = [], tri = a => V(...foot.pos.slice(a * 3, a * 3 + 3)), solid = from => { for (let i = from; i < foot.idx.length; i += 3) T.push([0, 1, 2].map(c => tri(foot.idx[i + c]))); }; solid(0);
-  if (!socked) for (const [u, w, z0, z1] of TOES) {
-    const base = foot.pos.length / 3, first = foot.idx.length, N = 16, m = 16; for (let i = 0; i <= N; i++) { const t = i / N, tip = Math.sqrt(Math.max(0, 1 - Math.max(0, (t - .74) / .26) ** 2)), pad = .9 + .1 * Math.cos((t - .74) * 7), z = lerp(z0, z1, t), R = w * pad * tip + 1e-5, cy = lerp(.0195, .0105, smooth(t, 0, .75)); for (let j = 0; j <= m; j++) { const g = j / m * 2 * PI; put(foot, axis(z) + u + Math.cos(g) * R, cy + Math.sin(g) * R * (Math.sin(g) > 0 ? .92 : .8), z, white); } } net(foot, base, N + 1, m + 1); solid(first);
-    const b = foot.pos.length / 3, nail = new THREE.SphereGeometry(1, 12, 8), p = nail.attributes.position, L = z1 - z0; for (let i = 0; i < p.count; i++) put(foot, axis(z1) + u + p.getX(i) * w * .58, .0105 + w * .78 + p.getY(i) * .0014 - p.getZ(i) * .0016, z1 - w * .72 + p.getZ(i) * w * .56, C('#ffe9e2')); for (const q of nail.index.array) foot.idx.push(q + b);
-  }
+/** Sandals made to measure for the left foot L: { shoe, buckle }. A sole of two layers that follows the outline of the foot, a heel piece, and straps that lie over it.
+ *  Boys wear fisherman sandals: closed round the toes, with straps woven through a wide one up the middle. */
+function sandal(L, at, fisherman) {
+  const F = facing(L, at), q = L.p.map(F.to), make = () => ({ p: [], c: [], idx: [] }), shoe = make(), buckle = make(), put = (M, v, c) => { M.p.push(v); M.c.push([c.r, c.g, c.b]); }, C = c => new THREE.Color(c);
+  const net = (M, base, rows, cols, flip) => { for (let i = 1; i < rows; i++) for (let j = 1; j < cols; j++) { const o = base + i * cols + j, u = o - cols; M.idx.push(...(flip ? [u - 1, o - 1, u, u, o - 1, o] : [u - 1, u, o - 1, u, o, o - 1])); } }; // rows run along, columns round
   // the sole, layer by layer: [height, how far it stands out, colour]
-  { const W = [[-.052, 0], [-.05, .012], [-.043, .0225], [-.03, .03], [-.01, .0335], [.02, .034], [.05, .0355], [.085, .041], [.115, .0445], [.14, .0435], [.16, .0405], [.176, .034], [.187, .0235], [.193, .011], [.1945, 0]], line = new THREE.CatmullRomCurve3(W.map(q => V(q[1], 0, q[0]))), m = 40, ring = []; for (let i = 0; i <= m; i++) { const q = line.getPoint(i / m); ring.push([Math.max(0, q.x), q.z]); } for (let i = m - 1; i > 0; i--) ring.push([-ring[i][0], ring[i][1]]); ring.push(ring[0]);
-    const dark = C('#2b1a10'), cork = C('#a9743f'), top = C('#8b5a33'), LAY = [[-.0205, -.06, dark], [-.0205, -.0025, dark], [-.018, 0, dark], [-.0095, 0, dark], [-.0085, -.0012, dark], [-.0085, -.0012, cork], [.0005, -.0012, cork], [.002, -.0025, cork], [.002, -.0025, top], [.0028, -.0045, top], [.0022, -.06, top]], base = shoe.pos.length / 3;
-    for (const [y, out, c] of LAY) for (const [u, z] of ring) { const f = Math.hypot(u, z < 0 ? Math.min(0, z + .015) : Math.max(0, z - .15)) || 1, a = Math.max(0, 1 + out / f), zz = z < 0 ? -.015 : .15, inner = out < -.05, Z = inner ? lerp(z, .07, .02) : z < -.015 || z > .15 ? zz + (z - zz) * a : z, U = inner ? 0 : u * a; put(shoe, axis(Z) + U, y + .007 * smooth(Z, .13, .2) * smooth(-y, 0, .02), skew(U, Z, .013), c); }
-    net(shoe, base, LAY.length, ring.length); for (let i = shoe.idx.length - (LAY.length - 1) * (ring.length - 1) * 6; i < shoe.idx.length; i += 3) [shoe.idx[i + 1], shoe.idx[i + 2]] = [shoe.idx[i + 2], shoe.idx[i + 1]]; }
+  { const used = new Set(L.idx), ring = outline([...used].map(i => q[i]).filter(v => v.y < .045).map(v => [v.x, v.z])), mid = [0, 1].map(c => (Math.min(...ring.map(p => p[c])) + Math.max(...ring.map(p => p[c]))) / 2), n = 96, long = 2.4;
+    let edge = Array.from({ length: n }, (_, j) => { const a = j / n * 2 * PI, an = Math.atan2(Math.sin(a) * long, Math.cos(a)), r = leave(ring, mid, an); return [mid[0] + Math.cos(an) * r, mid[1] + Math.sin(an) * r]; }); for (let t = 0; t < 4; t++) edge = edge.map((p, j) => p.map((x, c) => (edge[(j + 1) % n][c] + 2 * x + edge[(j + n - 1) % n][c]) / 4));
+    const out = edge.map((_, j) => { const a = edge[(j + n - 1) % n], b = edge[(j + 1) % n], l = Math.hypot(b[0] - a[0], b[1] - a[1]); return [(b[1] - a[1]) / l, -(b[0] - a[0]) / l]; });
+    const dark = C('#2b1a10'), cork = C('#a9743f'), top = C('#8b5a33'), LAY = [[-.0205, null, dark], [-.0205, .0035, dark], [-.018, .006, dark], [-.0095, .006, dark], [-.0085, .0048, dark], [-.0085, .0048, cork], [-.001, .0048, cork], [.0005, .0035, cork], [.0005, .0035, top], [.0013, .0015, top], [.0007, null, top]], base = shoe.p.length;
+    for (const [y, o, c] of LAY) for (let j = 0; j <= n; j++) { const e = edge[j % n], d = out[j % n]; put(shoe, o === null ? V(lerp(e[0], mid[0], .97), y, lerp(e[1], mid[1], .97)) : V(e[0] + d[0] * o, y, e[1] + d[1] * o), c); } net(shoe, base, LAY.length, n + 1, true); }
   // leather, laid over the foot by rays from inside it
-  const own = T.length; { const p = legs.attributes.position, ix = legs.index.array; for (let i = 0; i < ix.length; i += 3) { const v = [0, 1, 2].map(c => V().fromBufferAttribute(p, ix[i + c]).multiplyScalar(k)); if (v[0].x > 0 && v.every(q => q.y < .15)) T.push(v); } }
-  const ray = new THREE.Ray(), hit = V(), reach = (o, d, of = T.length) => { ray.origin.copy(o); ray.direction.copy(d); let q = .012; for (let i = 0; i < of; i++) { const v = T[i]; if (ray.intersectTriangle(...v, false, hit)) q = Math.max(q, hit.distanceTo(o)); } return q; };
-  const BAND = [[0, -.0015], [0, .55], [.05, .9], [.12, 1], [.5, 1], [.88, 1], [.95, .9], [1, .55], [1, -.0015]], WIDE = [[0, -.0015], [0, .6], [.03, 1], ...Array.from({ length: 13 }, (_, i) => [.09 + i * .07, 1]), [.98, .9], [1, .55], [1, -.0015]], hide = C('#7d4220'), edge = C('#4d2611');
-  const strip = (N, thick, at_, of, RIM = BAND) => { const base = shoe.pos.length / 3, cols = RIM.length, R = []; for (let i = 0; i <= N; i++) R.push(RIM.map(([v]) => { const [o, d] = at_(i / N, v); return [o, d, reach(o, d, of)]; }));
-    for (let i = 0; i <= N; i++) RIM.forEach(([, h], j) => { const [o, d] = R[i][j]; let q = 0, t = 0; for (let e = -2; e < 3; e++) if (R[i + e]) { q += R[i + e][j][2] * (3 - Math.abs(e)); t += 3 - Math.abs(e); } const r = Math.max(R[i][j][2], q / t) + (h < 0 ? h : h * thick), p = o.clone().addScaledVector(d, r); put(shoe, p.x, p.y, p.z, h < .8 ? edge : hide); }); net(shoe, base, N + 1, cols); };
-  const over = (z, w, lean = 0) => (t, v) => { const a = lerp(-.42, PI + .42, t), Z = z + (v - .5) * w - lean * Math.cos(a); return [V(axis(Z), .017, skew(Math.cos(a) * .036, Z)), V(Math.cos(a), Math.sin(a), 0)]; };
-  strip(36, .0028, over(.117, .021, .003)); strip(36, .0028, over(.083, .017, .002));
-  strip(26, .0042, (t, v) => { const z = lerp(.12, .038, t), w = lerp(.016, .012, t); return [V(axis(z) + (v - .5) * w, .012, z), V(0, 1, 0)]; }, own); // up the instep
-  strip(44, .0042, (t, v) => { const az = PI + lerp(-1.5, 1.5, t), e = lerp(-.75, lerp(.42, .92, Math.cos(az - PI) ** 2), v); return [V(axis(0), .03, 0), V(Math.sin(az) * Math.cos(e), Math.sin(e), Math.cos(az) * Math.cos(e))]; }, own, WIDE); // the heel piece
-  const cuff = (az, v) => { const e = .82 - .1 * Math.cos(az) + (v - .5) * .24; return [V(axis(0), .045, 0), V(Math.sin(az) * Math.cos(e), Math.sin(e), Math.cos(az) * Math.cos(e))]; }; strip(48, .0034, (t, v) => cuff(t * 2 * PI, v));
-  { const [o, d] = cuff(1.25, .5), p = o.clone().addScaledVector(d, reach(o, d) + .0042), out = d.clone().setY(d.y * .25).normalize(), turn = new THREE.Quaternion().setFromUnitVectors(V(0, 0, 1), out), g = mergeGeometries([new THREE.TorusGeometry(.0094, .0013, 8, 4).rotateZ(PI / 4).scale(.95, 1.15, 1), new THREE.CylinderGeometry(.0009, .0009, .014, 6).rotateZ(PI / 2)]), v = V(); for (let i = 0; i < g.attributes.position.count; i++) { v.fromBufferAttribute(g.attributes.position, i).applyQuaternion(turn).add(p); put(buckle, v.x, v.y, v.z, white); } buckle.idx.push(...g.index.array); }
-  return Object.fromEntries(Object.entries({ foot, shoe, buckle }).map(([name, M]) => {
-    const c = M.pos.length / 3, pos = [], col = [], ji = [], jw = [], idx = []; [['Left', 1], ['Right', -1]].forEach(([S, s], side) => { const b = id(S); for (let i = 0; i < c; i++) { const [x, y, z] = M.pos.slice(i * 3, i * 3 + 3), toe = y < .06 ? smooth(z, .098, .132) : 0, fo = Math.max(y < .03 ? 1 : bend(y), smooth(z, .03, .06)); pos.push(s * x / k, y / k, z / k); ji.push(...b, 0); jw.push(1 - fo, fo * (1 - toe), fo * toe, 0); } col.push(...M.col); for (let i = 0; i < M.idx.length; i += 3) { const [p, q, r] = M.idx.slice(i, i + 3).map(e => e + side * c); idx.push(p, ...(s > 0 ? [q, r] : [r, q])); } });
-    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); g.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(ji, 4)); g.setAttribute('skinWeight', new THREE.Float32BufferAttribute(jw, 4)); g.setIndex(idx); g.computeVertexNormals(); return [name, g];
-  }));
+  const H = fisherman ? toecap(L, at, .003) : L, h = H.p.map(F.to), T = []; for (let i = 0; i < H.idx.length; i += 3) { const v = [0, 1, 2].map(c => h[H.idx[i + c]]); if (v.some(e => e.y < .16)) T.push(v); }
+  const ray = new THREE.Ray(), hit = V(), reach = (o, d) => { ray.origin.copy(o); ray.direction.copy(d); let r = .01; for (const v of T) if (ray.intersectTriangle(...v, false, hit)) r = Math.max(r, hit.distanceTo(o)); return r; };
+  const middle = z => { const l = q.filter(v => v.y < .06 && Math.abs(v.z - z) < .008).map(v => v.x); return l.length ? (Math.min(...l) + Math.max(...l)) / 2 : 0; }, mids = Array.from({ length: 24 }, (_, i) => middle(-.04 + i * .01)), axis = z => { const u = Math.min(22.99, Math.max(0, (z + .04) / .01)), i = Math.floor(u); return lerp(mids[i], mids[i + 1], u - i); };
+  const BAND = [[0, -.0015], [0, .55], [.05, .9], [.12, 1], [.31, 1], [.5, 1], [.69, 1], [.88, 1], [.95, .9], [1, .55], [1, -.0015]], WIDE = [[0, -.0015], [0, .6], [.03, 1], ...Array.from({ length: 13 }, (_, i) => [.09 + i * .07, 1]), [.98, .9], [1, .55], [1, -.0015]], hide = C(fisherman ? '#5a3019' : '#7d4220'), edge = C(fisherman ? '#331a0c' : '#4d2611');
+  const strip = (N, thick, at_, RIM = BAND) => { const base = shoe.p.length, R = []; for (let i = 0; i <= N; i++) R.push(RIM.map(([v]) => { const [o, d] = at_(i / N, v); return [o, d, reach(o, d)]; }));
+    for (let i = 0; i <= N; i++) RIM.forEach(([, h], j) => { const [o, d] = R[i][j]; let s = 0, t = 0; for (let e = -2; e < 3; e++) if (R[i + e]) { s += R[i + e][j][2] * (3 - Math.abs(e)); t += 3 - Math.abs(e); } const r = Math.max(R[i][j][2], s / t) + (h < 0 ? h : h * thick ); put(shoe, o.clone().addScaledVector(d, r), h < .8 ? edge : hide); }); // facing outwards, whichever way round the strap was laid
+    const o = base + (N >> 1) * RIM.length + (RIM.length >> 1), e = shoe.p, round = e[o + 1].clone().sub(e[o - 1]), along = e[o + RIM.length].clone().sub(e[o - RIM.length]); net(shoe, base, N + 1, RIM.length, round.cross(along).dot(R[N >> 1][RIM.length >> 1][1]) < 0); };
+  const ball = F.to(at.LeftToeBase).z, over = (z, w, lean) => (t, v) => { const a = lerp(-.42, PI + .42, t), Z = z + (v - .5) * w - lean * Math.cos(a); return [V(axis(Z), .014, Z), V(Math.cos(a), Math.sin(a), 0)]; };
+  if (fisherman) {
+    const end = Math.max(...h.filter(v => v.y < .06).map(v => v.z)), front = end - .034;
+    strip(44, .0036, (t, v) => { const az = lerp(-1.45, 1.45, t); return [V(axis(front), lerp(.002, .0165, v), front), V(Math.sin(az), 0, Math.cos(az))]; }, WIDE); // round the toes
+    [.034, .0145, -.005, -.0245, -.045].forEach((z, i) => strip(52, i % 2 ? .0056 : .0032, over(ball + z, .0165, [.008, .01, .01, .008, .006][i]))); // over and under the middle one
+    strip(64, .0044, (t, v) => { const w = lerp(.021, .014, t), rise = PI / 2 * smooth(t, 0, .3), a = rise + PI / 2 * smooth(t, .55, 1), z = lerp(front, 0, Math.max(0, t - .12) / .88), u = z / front; return [V(axis(z) * Math.min(1, u * 1.6) + (v - .5) * w, lerp(.009, .091, t ** 3), z), V(0, Math.sin(a), Math.cos(a) * (a > PI / 2 ? -1 : 1))]; });
+  } else {
+    strip(52, .0034, over(ball, .021, .011)); strip(52, .0034, over(ball - .036, .017, .006));
+    strip(34, .0042, (t, v) => { const z = lerp(ball + .003, 0, t), w = lerp(.016, .012, t), a = PI / 2 * smooth(t, .35, 1); return [V(axis(z) * (1 - t) + (v - .5) * w, lerp(.012, .091, t * t), z), V(0, Math.cos(a), Math.sin(a))]; }); // up the instep to the ankle strap
+  }
+  strip(44, .004, (t, v) => { const az = PI + lerp(-1.5, 1.5, t), y = lerp(.003, lerp(.044, .073, Math.cos(az - PI) ** 2), v); return [V(0, y, 0), V(Math.sin(az), 0, Math.cos(az))]; }, WIDE); // the heel piece
+  const cuff = (az, v) => { return [V(0, .087 + .006 * Math.cos(az) + (v - .5) * .0125, 0), V(Math.sin(az), 0, Math.cos(az))]; }; strip(48, .0034, (t, v) => cuff(t * 2 * PI, v));
+  { const [o, d] = cuff(1.25, .5), p = o.clone().addScaledVector(d, reach(o, d) + .0042), out = d.clone().setY(d.y * .25).normalize(), turn = new THREE.Quaternion().setFromUnitVectors(V(0, 0, 1), out), g = mergeGeometries([new THREE.TorusGeometry(.0094, .0013, 8, 4).rotateZ(PI / 4).scale(.95, 1.15, 1), new THREE.CylinderGeometry(.0009, .0009, .014, 6).rotateZ(PI / 2)]); for (let i = 0; i < g.attributes.position.count; i++) put(buckle, V().fromBufferAttribute(g.attributes.position, i).applyQuaternion(turn).add(p), C('#fff')); buckle.idx.push(...g.index.array); }
+  for (const M of [shoe, buckle]) { M.p = M.p.map(F.from); M.w = M.p.map(v => L.w[nearest(L, v)]); } return { shoe, buckle };
 }
 function skinTone(mesh) {
   const c = new THREE.Color('#dfa780'), im = mesh?.material.map?.image, uv = mesh?.geometry.attributes.uv; if (!im || !uv) return mesh?.material.color && !mesh.material.map ? mesh.material.color.clone() : c;
@@ -322,7 +348,7 @@ export function wear({ look, model, build, at, key, bones, rest, head, skull, in
   const add = (name, geo, mat, like) => { const o = new THREE.SkinnedMesh(geo, mat); o.name = name; o.position.copy(like.position); o.quaternion.copy(like.quaternion); o.scale.copy(like.scale); like.parent.add(o); o.bind(like.skeleton, like.bindMatrix); o.castShadow = o.receiveShadow = true; o.frustumCulled = false; return o; };
   const cutOut = (o, code) => { o.material = tailor(o.material.clone(), k, code); own.push(o.material); const d = tailor(new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, side: THREE.DoubleSide }), k, code); own.push(d); o.customDepthMaterial = d; };
   const top = look.top, barefoot = look.socks === 'bare', socks = look.socks === 'none' || barefoot ? '' : look.socks, // '' with plain ones or none
-    sandals = look.shoes === 'sandals', rolled = top !== 'dress' && (socks || sandals);
+    sandals = !!LEGS && look.shoes === 'sandals', rolled = !!LEGS && top !== 'dress' && (socks || sandals);
 
   const band = tee && TOPS_WITH_BAND.has(top) && once(`neck${key}`, () => neckband(tee, k)), trim = top === 'dress' ? a : b; if (band) add('neckband', band, keep('neckband' + trim, () => std({ color: trim, map: ribs() })), tee);
   if (top === 'dress') {
@@ -359,18 +385,19 @@ export function wear({ look, model, build, at, key, bones, rest, head, skull, in
       if (p.z > 0. && ax < gap + .019) { diffuseColor.rgb = ${rgb(a)} * (.42 + .3 * abs(sin(p.y * 520.))); float r = distance(vec2(p.x, mod(p.y, .062)), vec2(gap + .0095, .031)); if (p.x > 0. && p.y < 1.12 && r < .0066) diffuseColor.rgb = r < .0022 && r > .001 ? vec3(.05) : ${rgb(b)}; }`);
   }
   const bare = top === 'dress' || rolled;
-  let to, tone, legs; if (bare) { // legs under a dress, or socks below rolled-up jeans
-    const dress = top === 'dress'; to = socks ? .31 : barefoot ? 0 : dress ? .185 : .36; tone = dress || barefoot ? once(`tone${key}`, () => skinTone(part.arms || part.skin)) : null; const white = rgb('#ece6d8');
-    const code = `${dress ? '' : 'if (p.y > .34) discard; '}if (p.y < ${to.toFixed(3)}) { float an = atan(p.z - .01, ax - ${J.LeftLeg.x.toFixed(3)}) / 6.2832 + .5, h = p.y - .06; vec3 A = ${rgb(a)}, B = ${rgb(b)}, c = ${white}; ${
-      socks === 'stripes' ? 'c = fract(h / .044) < .5 ? A : B;' : socks ? 'vec2 q = vec2(abs(fract(an * 6.) - .5) * 14., abs(mod(h, .085) - .0425) / .0042); q = floor(q); if (q.y < 7. && ((abs(q.x - q.y) < 1.5 && q.x + q.y > 1.) || q.x + q.y < 1.)) c = A; if (q.y == 9.) c = B;' : ''}
-      ${socks ? `if (p.y > ${(to - .022).toFixed(3)}) c = A;` : ''} c *= .82 + .18 * abs(sin(an * 230.)); diffuseColor.rgb = c; }${dress ? ` else if (p.y > .5) diffuseColor.rgb = ${rgb(b)};` : ''}`; // under a dress, short leggings
-    legs = add('legs', once(`shins${key}${to}${sandals}`, () => shins(jeans, shoes, k, J, to, build.hand ? 1 : 1.12, sandals ? .035 : .075)), keep(`legs${code}${k}${key}`, () => tailor(std({ color: tone || '#ece6d8', roughness: tone ? .62 : .92 }), k, code)), jeans);
+  if (bare) { // legs under a dress, or socks below rolled-up jeans
+    const dress = top === 'dress', to = socks ? .31 : barefoot ? 0 : dress ? .185 : .36, tone = once(`tone${key}`, () => skinTone(part.arms || part.skin)), plain = rgb('#ece6d8');
+    const L = once(`leg${key}${to}${sandals}`, () => { const l = leg(J, build.hand ? .82 : .95, to, sandals ? -1 : .1), s = to && (dress || socks) ? welt(l, J, to) : l; const F = facing(l, J), d = F.from(V(0, 0, 1)).sub(F.from(V())); return Object.assign(sandals && to ? toecap(s, J) : s, { turn: d.x / d.z }); });
+    // s runs down the leg and on along the foot, as the rounds of a knitted sock do
+    const code = `${dress ? '' : 'if (p.y > .34) discard; '}if (p.y < ${to.toFixed(3)}) { float an = atan(p.z - .01, ax - ${J.LeftLeg.x.toFixed(3)}) / 6.2832 + .5, along = p.z + ${L.turn.toFixed(3)} * (ax - ${J.LeftFoot.x.toFixed(3)}), front = max(0., along - .03), h = p.y - .06 - 1.2 * front * smoothstep(.15, .08, p.y); vec3 A = ${rgb(a)}, B = ${rgb(b)}, c = ${plain}; ${
+      socks === 'stripes' ? 'c = fract(h / .044) < .5 ? A : B;' : socks ? 'if (p.y > .1) { vec2 q = vec2(abs(fract(an * 6.) - .5) * 14., abs(mod(h, .085) - .0425) / .0042); q = floor(q); if (q.y < 7. && ((abs(q.x - q.y) < 1.5 && q.x + q.y > 1.) || q.x + q.y < 1.)) c = A; if (q.y == 9.) c = B; } else if (along > .14) c = A;' : ''}
+      ${socks ? `if (p.y > ${(to - .022).toFixed(3)}) c = A;` : ''} c *= p.y > .09 ? .82 + .18 * abs(sin(an * 230.)) : .84 + .16 * abs(sin(p.x * 1100.)); diffuseColor.rgb = c / max(vColor.rgb, vec3(.05)); }${dress ? ` else if (p.y > .5) diffuseColor.rgb = ${rgb(b)} / max(vColor.rgb, vec3(.05));` : ''}`; // under a dress, short leggings
+    const legs = add('legs', once(`legs${key}${to}${sandals}`, () => pair(L, shoes.skeleton, k)), keep(`legs${code}${k}${key}`, () => tailor(std({ color: tone.clone().multiplyScalar(1.25), roughness: to > .3 ? .85 : .62, vertexColors: true }), k, code)), shoes);
+    if (sandals) {
+      const [sole, brass] = once(`sandal${key}${to}`, () => { const { shoe, buckle } = sandal(L, J, !build.hand); return [pair(shoe, shoes.skeleton, k), pair(buckle, shoes.skeleton, k)]; });
+      add('buckles', brass, keep('brass', () => new THREE.MeshStandardMaterial({ color: '#d9a441', metalness: .9, roughness: .3 })), shoes); shoes.geometry = sole; shoes.material = keep('sandals', () => std({ vertexColors: true, roughness: .58 }));
+    }
     if (top === 'dress') jeans.visible = false; else { legs.name = 'socks'; cutOut(jeans, `if (p.y < .215) discard; if (p.y < .262) { diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.42, .5, .62), .55) * (p.y > .258 ? .45 : 1.); }`); }
-  }
-  if (sandals) {
-    const g = once(`sandal${key}${barefoot}${to}`, () => sandal(shoes, legs.geometry, k, J, !barefoot)), knitted = `vec3 A = ${rgb(a)}, B = ${rgb(b)}, c = ${socks === 'stripes' ? 'fract((p.z - .012) / .044) < .5 ? A : B' : socks ? `p.z > .15 ? A : ${rgb('#ece6d8')}` : rgb('#ece6d8')}; diffuseColor.rgb = c * (.84 + .16 * abs(sin(p.x * 1100.)));`;
-    add('feet', g.foot, keep(`feet${look.socks}${a}${b}${k}${key}`, () => !barefoot ? tailor(std({ color: '#ffffff' }), k, knitted) : std({ color: tone, roughness: .62, vertexColors: true })), shoes); add('buckles', g.buckle, keep('brass', () => new THREE.MeshStandardMaterial({ color: '#d9a441', metalness: .9, roughness: .3 })), shoes);
-    shoes.geometry = g.shoe; shoes.material = keep('sandals', () => std({ vertexColors: true, roughness: .58 }));
   }
 
   // ribbons, hung on the head in the hats' space

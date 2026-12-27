@@ -6,7 +6,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { clone } from 'three/addons/utils/SkeletonUtils.js';
 import { press } from './hats.js';
-import { wear, twoBraids, iron, undercoat, TOPS } from './clothes.js';
+import { wear, twoBraids, iron, undercoat, setLegs, hasLegs, TOPS } from './clothes.js';
 
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z), Q = () => new THREE.Quaternion();
 const PALM_ = .065, SOLE_ = .058; // how far the grip sits past the wrist, and the foot target past the ankle
@@ -62,7 +62,7 @@ function slighter(scene) {
 export const isGirl = look => look.driver && look.driver !== true ? GIRLS.has(look.driver) : !!look.girl;
 
 /** Whether a look's model has what its `top` is made from. */
-export const canWear = look => (TOPS[look.top] || []).every(n => sources.get(keyOf(look))?.getObjectByName(n));
+export const canWear = look => (look.top !== 'dress' || hasLegs()) && (TOPS[look.top] || []).every(n => sources.get(keyOf(look))?.getObjectByName(n));
 
 export const hasDriver = look => sources.has(keyOf(look));
 /** Settles once the rivals and the crowd are in; the garage only needs the player. */
@@ -73,7 +73,7 @@ export async function loadDriver() {
   const cast = () => fetch(url('people/index.json')).then(r => r.ok ? r.json() : []).catch(() => []).then(async ids => {
     const ok = await Promise.all(ids.map(async id => (await Promise.all([load(id, `people/${id}.glb`), load(id + '-lite', `people/${id}-lite.glb`)])).every(Boolean))); people = ids.filter((_, i) => ok[i]);
   });
-  const player = load('kid', 'kid.glb').then(async ok => { // the rest is only worth asking for if there is a player model
+  const player = Promise.all([load('kid', 'kid.glb'), loader.loadAsync(url('legs.glb')).then(g => setLegs(g.scene), () => console.info('No assets/legs.glb: no dresses, sandals or patterned socks.'))]).then(async ([ok]) => { // the rest is only worth asking for if there is a player model
     if (!ok) return; const ids = await fetch(url('people/hair/index.json')).then(r => r.ok ? r.json() : []).catch(() => []);
     const [, ...got] = await Promise.all([load('kid-girl', 'kid-girl.glb'), ...ids.map(id => load('hair-' + id, `people/hair/${id}.glb`))]); cuts = ids.filter((_, i) => got[i]);
     if (cuts.includes('braid')) { let neck = 1.385; sources.get('kid-girl')?.traverse(o => { if (o.name === 'Head') neck = o.getWorldPosition(V()).y; }); sources.set('hair-plaits', twoBraids(sources.get('hair-braid'), 2, neck)); cuts.push('plaits'); }

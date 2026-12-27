@@ -29,6 +29,9 @@ C.fog_fragment = `#ifdef USE_FOG
 #endif`;
 // Shadows fade out towards the edge of the shadow map instead of being cut off.
 C.shadowmap_pars_fragment = C.shadowmap_pars_fragment.replace('return shadow;', 'vec2 se = abs(shadowCoord.xy - .5); return mix(shadow, 1., smoothstep(.44, .5, max(se.x, se.y)));');
+// With edges smoothed, a pixel only grazed by a small steep triangle takes its colour from a point beyond the triangle, which can come out far too bright
+// and flash white (between bare toes, say). `centroid` keeps that point on the triangle.
+for (const k of ['color_pars_vertex', 'color_pars_fragment']) C[k] = C[k].replace(/varying/g, 'centroid varying');
 THREE.Material.prototype.onBeforeCompile = function (s) { Object.assign(s.uniforms, U); };
 
 export const canvas = document.querySelector('#c');
