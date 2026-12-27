@@ -320,10 +320,11 @@ export function plant(kid, P, floor, up = [0, 0], { flat = false, after, rounds 
   c = shoes(kid, P, floor); const off = Math.min(c[0] - up[0], c[1] - up[1]); if (Math.abs(off) < .001) return [c[0] - up[0], c[1] - up[1], 0];
   g.position.y -= off; g.updateMatrixWorld(true); if (after) { P.footL.y += off / sc; P.footR.y += off / sc; after(); pose(); } return [c[0] - up[0] - off, c[1] - up[1] - off, off];
 }
-/** How a friend stands to push a kart by its backrest: bent over the back of the deck with the feet behind it. z: where the hips are, along the kart. */
+const TOE = .22; // from the ankle to the tip of the shoe, and a little room
+/** How a friend stands to push a kart by its backrest: bent over the back of the deck, with even the toes of the front foot behind it. z: where the hips are, along the kart. */
 export function pushStance({ hands, end }) {
-  const over = hands[0].z - end, ahead = clamp(over + .16, .46, .7), z = hands[0].z - ahead, reach = lerp(.26, .2, clamp((over - .5) / .25, 0, 1)), low = Math.max(0, .52 - hands[0].y);
-  return { z, x: .05, hipY: .65 - low * 1.2, hips: lerp(.5, .8, (ahead - .46) / .24), pitch: lerp(1.05, 1.4, (ahead - .46) / .24) + low * 4, reach, foot: Math.min(-.15, end - z - .02 - reach), high: .12 }; // foot: how far behind the hips the steps are centred
+  const over = hands[0].z - end, ahead = clamp(over + .2, .47, .76), z = hands[0].z - ahead, t = (ahead - .47) / .29, reach = lerp(.24, .17, clamp((over - .3) / .4, 0, 1)), low = Math.max(0, .52 - hands[0].y);
+  return { z, x: lerp(.05, .18, t * t), hipY: lerp(.65, .73, t) - low * 1.2, hips: lerp(.5, 1.1, t * t), pitch: lerp(1.05, 1.78, t * t) + low * 4, reach, foot: end - z - TOE - reach, high: .12 }; // foot: how far behind the hips the steps are centred
 }
 /** c: {a, b, stripe, num, wb, br, bl, hat, girl, seed, driver} */
 export function makeKart(c) {

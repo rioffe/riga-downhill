@@ -341,6 +341,82 @@ export function twoBraids(scene, unit, neck) {
 }
 const BRAID = { x: .074, y: .03, z: -.045 }; // where they start, from the top of the neck
 
+// ---- gym shoes: Soviet "kedy", navy canvas edged in beige, with a red line round cream rubber
+// The pieces of the models' shoes, told apart by the colour they come in (0-255).
+const PIECES = [['canvas', 2, 2, 2], ['line', 2, 2, 3], ['tongue', 1, 2, 2], ['cap', 134, 136, 128], ['stitches', 127, 122, 107], ['sole', 121, 116, 105], ['bumper', 134, 131, 116], ['eyelets', 204, 198, 179], ['laces', 156, 152, 146]], TAPE = 9;
+/** The shoes with `ked` at each point: across from the middle of the shoe (outwards), up from the ground under it, along from the ankle, and the piece it is part of. Tape is sewn along the edges of the eyelet strips. */
+function kedy(shoes, k) {
+  const g = shoes.geometry.clone(), P = g.attributes.position, C = g.attributes.color, n = P.count, ix = Array.from(g.index.array), at = [], side = [], piece = [];
+  for (let i = 0; i < n; i++) { const c = [0, 1, 2].map(e => comp(C, i, e) * 255); let best = 1e9; PIECES.forEach(([, ...q], e) => { const d = q.reduce((t, x, f) => t + (x - c[f]) ** 2, 0); if (d < best) { best = d; piece[i] = e; } }); side[i] = P.getX(i) < 0 ? -1 : 1; at.push(V(Math.abs(P.getX(i)) * k, P.getY(i) * k, P.getZ(i) * k)); }
+  const sole = at.filter((_, i) => piece[i] === 5 || piece[i] === 1), z0 = Math.min(...sole.map(v => v.z)), z1 = Math.max(...sole.map(v => v.z)), mid = (a, b) => { const l = sole.filter(v => v.z >= a && v.z <= b).map(v => v.x); return (Math.min(...l) + Math.max(...l)) / 2; }, xa = mid(z0, z0 + .02), xb = mid(z1 - .03, z1), turn = Math.atan2(xb - xa, z1 - z0 - .025), cs = Math.cos(turn), sn = Math.sin(turn);
+  const u = at.map(v => (v.x - xa) * cs - (v.z - z0) * sn), w = at.map(v => (v.x - xa) * sn + (v.z - z0) * cs), N = 14, len = Math.max(...w); let low = Array(N + 1).fill(9); at.forEach((v, i) => { const e = w[i] / len * N; for (const q of [Math.floor(e), Math.ceil(e)]) if (q >= 0 && q <= N) low[q] = Math.min(low[q], v.y); });
+  const under = x => { const e = Math.min(N - 1e-3, Math.max(0, x / len * N)), q = Math.floor(e); return lerp(low[q], low[q + 1], e - q); };
+  // pieces of canvas that hang together: the largest is the shoe itself, the others are the eyelet strips and the strip up the heel
+  const root = at.map((_, i) => i), f = i => { while (root[i] !== i) i = root[i] = root[root[i]]; return i; }, seen = new Map(), first = at.map((v, i) => { const id = [side[i], piece[i], ...v.toArray().map(x => Math.round(x * 2e4))].join(); if (!seen.has(id)) seen.set(id, i); return seen.get(id); });
+  for (let t = 0; t < ix.length; t += 3) if (!piece[ix[t]]) { const [a, b, c] = [0, 1, 2].map(e => f(first[ix[t + e]])); root[b] = a; root[f(c)] = f(a); }
+  const groups = new Map(); for (let t = 0; t < ix.length; t += 3) if (!piece[ix[t]]) { const e = f(first[ix[t]]); if (!groups.has(e)) groups.set(e, []); groups.get(e).push(t); }
+  const strips = [...groups.values()].map(l => ({ l, z: l.map(t => w[ix[t]]) })).map(q => ({ ...q, lo: Math.min(...q.z), hi: Math.max(...q.z) }));
+  const main = [1, -1].map(sd => strips.filter(q => side[ix[q.l[0]]] === sd).reduce((a, b) => !a || b.l.length > a.l.length ? b : a, null)), nor = g.attributes.normal, dir = i => { const v = V().fromBufferAttribute(nor, i).normalize(); v.x *= side[i]; return v; };
+  for (const q of strips) if (!main.includes(q) && (q.hi < .045 || (q.lo < .04 && q.hi > .17))) for (const t of q.l) for (let e = 0; e < 3; e++) piece[ix[t + e]] = TAPE; // the edging, and the strip up the heel
+  // the shoe itself comes up through the tongue in places: down with it there
+  const T = new Map(); piece.forEach((q, i) => { if (q === 2) { const e = Math.round(w[i] / .012) + side[i] * 100, l = T.get(e) || [9, -9]; T.set(e, [Math.min(l[0], u[i]), Math.max(l[1], u[i])]); } });
+  const moved = new Set(main.flatMap(q => q ? q.l.flatMap(t => [ix[t], ix[t + 1], ix[t + 2]]) : [])), push = i => { const e = T.get(Math.round(w[i] / .012) + side[i] * 100), v = at[i]; return e && w[i] > .06 && dir(i).y > .2 && u[i] > e[0] - .004 && u[i] < e[1] + .004 ? .006 : 0; };
+  for (const i of moved) { const d = push(i); if (d) at[i].addScaledVector(dir(i), -d); }
+  // tape along the outer edges of the eyelet strips
+  const pos = [], nn = [], ji = [], jw = [], kd = [], add = [], piped = at.filter((_, i) => piece[i] === TAPE), M = 8, SI = g.attributes.skinIndex, SW = g.attributes.skinWeight, all = [];
+  for (const q of strips) if (!main.includes(q) && q.lo > .04 && q.hi > .17) {
+    const count = new Map(); for (const t of q.l) for (const [a, b] of [[0, 1], [1, 2], [2, 0]]) { const i = first[ix[t + a]], j = first[ix[t + b]], id = i < j ? i + '_' + j : j + '_' + i; count.set(id, count.has(id) ? null : [i, j]); }
+    const next = new Map(); for (const e of count.values()) if (e) next.set(...e);
+    while (next.size) { let i = next.keys().next().value; const l = [i]; while (next.has(i)) { const j = next.get(i); next.delete(i); i = j; l.push(i); }
+      const far = l.map(i => !piped.some(v => v.distanceToSquared(at[i]) < .0045 ** 2)), from = Math.max(0, far.findIndex((x, i) => x && !far[(i + far.length - 1) % far.length])), run = []; let best = [];
+      for (let e = 0; e < l.length; e++) { const q = (from + e) % l.length; if (far[q]) run.push(l[q]); if (!far[q] || e === l.length - 1) { if (run.length > best.length) best = run.slice(); run.length = 0; } } if (best.length > 5) all.push(best); }
+  }
+  for (const l of all) {
+    const out = V(u[l[l.length >> 1]] < 0 ? -1 : 1, .5, 0).normalize(); let c = l.map(i => at[i].clone().addScaledVector(out, .0006)); for (let t = 0; t < 2; t++) c = c.map((v, i) => i && i < c.length - 1 ? v.clone().multiplyScalar(2).add(c[i - 1]).add(c[i + 1]).multiplyScalar(.25) : v);
+    const curve = new THREE.CatmullRomCurve3(c), K = l.length * 2, base = n + pos.length / 3, sd = side[l[0]];
+    for (let i = 0; i <= K; i++) { const t = i / K, e = t * (l.length - 1), q = Math.round(e), o = curve.getPoint(t), along = curve.getTangent(t), B = along.clone().cross(out).normalize(), N = B.clone().cross(along).normalize(), src = l[q];
+      for (let j = 0; j < M; j++) { const a = j / (M - 1) * 2 * PI, x = Math.cos(a), y = Math.sin(a), v = o.clone().addScaledVector(B, x * .0021).addScaledVector(N, y * .0017), m = B.clone().multiplyScalar(x).addScaledVector(N, y).normalize(); pos.push(sd * v.x / k, v.y / k, v.z / k); nn.push(sd * m.x, m.y, m.z); for (let b = 0; b < 4; b++) { ji.push(comp(SI, src, b)); jw.push(comp(SW, src, b)); } kd.push(e * .006, 0, x * .0024, TAPE); }
+      if (i) for (let j = 1; j < M; j++) { const a = base + i * M + j, b = a - M; add.push(...(sd < 0 ? [b - 1, b, a - 1, b, a, a - 1] : [b - 1, a - 1, b, b, a - 1, a])); } }
+  }
+  const down = new Float32Array(n + pos.length / 3), ked = new Float32Array(n * 4), P2 = new Float32Array(n * 3), N2 = new Float32Array(n * 3), J2 = new Uint16Array(n * 4), W2 = new Float32Array(n * 4);
+  for (let i = 0; i < n; i++) { if (piece[i] === 2) at[i].addScaledVector(dir(i), .0015); ked.set([u[i], at[i].y - under(w[i]), w[i], piece[i]], i * 4); P2.set([side[i] * at[i].x / k, at[i].y / k, at[i].z / k], i * 3); down[i] = -nor.getY(i); N2.set([nor.getX(i), nor.getY(i), nor.getZ(i)], i * 3); for (let b = 0; b < 4; b++) { J2[i * 4 + b] = comp(SI, i, b); W2[i * 4 + b] = comp(SW, i, b); } }
+  const both = (a, b, T = Float32Array) => { const o = new T(a.length + b.length); o.set(a); o.set(b, a.length); return o; }, o = new THREE.BufferGeometry();
+  o.setAttribute('position', new THREE.BufferAttribute(both(P2, pos), 3)); o.setAttribute('normal', new THREE.BufferAttribute(both(N2, nn), 3)); o.setAttribute('ked', new THREE.BufferAttribute(both(ked, kd), 4)); o.setAttribute('skinIndex', new THREE.BufferAttribute(both(J2, ji, Uint16Array), 4)); o.setAttribute('skinWeight', new THREE.BufferAttribute(both(W2, jw), 4)); o.setAttribute('kdown', new THREE.BufferAttribute(down, 1)); o.setIndex([...ix, ...add]);
+  return o;
+}
+const KEDY = ['#1b2350', '#1b2350', '#222226', '#6b2024', '#2f4a3a'];
+/** What they are made of, by piece. All the relief (weave, diamonds, ribs, tread) is worked out in the shader and fades with distance before it can shimmer. */
+function kedyLook(colour) {
+  const m = new THREE.MeshStandardMaterial({ side: THREE.DoubleSide, roughness: .9 }), base = THREE.Material.prototype.onBeforeCompile;
+  m.onBeforeCompile = function (s) {
+    base.call(this, s); s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec4 ked; attribute float kdown; centroid varying vec4 vKed; centroid varying float vDown;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvKed = ked; vDown = kdown;');
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>
+      centroid varying vec4 vKed; centroid varying float vDown; float kH = 0., kDeep = 0., kRough = .9;
+      float wave(float x){ return .5 + .5 * cos(x * 6.28318); } float seen(float x){ return smoothstep(.4, .15, fwidth(x)); }`).replace('#include <map_fragment>', `{
+      float u = vKed.x, h = vKed.y, w = vKed.z, au = abs(u); int id = int(vKed.w + .5);
+      const vec3 BEIGE = ${rgb('#dcae88')}, RUBBER = ${rgb('#e6dfcb')}, RED = ${rgb('#c22a20')}; vec3 c = RUBBER; kRough = .6;
+      if ((id == 5 || id == 6) && vDown > .75) id = 1; // the underside
+      float along = w > .195 ? .195 + .045 * atan(w - .195, au) : w < .05 ? .05 - .04 * atan(.05 - w, au) : w; // round the edge of the sole
+      if (id == 0 || id == 2 || id == 9) { // cloth
+        vec2 q = vec2(w + u * .6, h + u * .3) * 640.; float s = min(seen(q.x), seen(q.y)); kRough = .95; kH = mix(.5, .5 + .5 * cos(q.x * 6.28318) * cos(q.y * 6.28318), s); kDeep = .0005;
+        c = id == 0 ? (gl_FrontFacing ? ${rgb(colour)} : BEIGE) : BEIGE; c *= .8 + .4 * kH;
+        if (id == 0 && u < -.012 && gl_FrontFacing) { // the round badge at the ankle
+          vec2 b = vec2(w - .052, h - .112) / .0165; float d = length(b); if (d < 1.) { kRough = .6; c = RUBBER; float ring = smoothstep(.06, .0, abs(d - .86)), ball = max(smoothstep(.07, 0., abs(length(b - vec2(-.2, .12)) - .36)), smoothstep(.07, 0., abs(length(b - vec2(.24, -.14)) - .36))); kH = max(ring, ball); kDeep = .0008; c *= .84 + .16 * kH; } }
+      } else if (id == 1 && h > .018) { c = RED; }
+      else if (id == 1) { // the tread: chevrons inside a plain rim
+        float a = (w + abs(fract(u / .022) - .5) * .018) / .0085, s = seen(a) * smoothstep(.0, .3, 1.); float bar = smoothstep(.15, .75, wave(a)); vec2 e = vec2(au / (.034 + .012 * smoothstep(.1, .19, w)), 0.); float rim = smoothstep(.9, .94, e.x); kH = mix(.6, max(bar, rim), s); kDeep = .0016; c = RUBBER * vec3(.8, .74, .62) * (.55 + .5 * kH); kRough = .8;
+      } else if (id == 5) { vec2 q = vec2(along + h, along - h) / .0062; float s = min(seen(q.x), seen(q.y)); kH = mix(.6, smoothstep(.0, .35, min(1. - wave(q.x + .5), 1. - wave(q.y + .5))), s); kDeep = .0007; c *= .82 + .2 * kH; }
+      else if (id == 6) { float q = along / .0058, s = seen(q); kH = mix(.6, smoothstep(.05, .5, wave(q)), s); kDeep = .0016; c *= .74 + .28 * kH; }
+      else if (id == 3) { float q = w / .0034, s = seen(q); kH = mix(.6, wave(q), s); kDeep = .0005; c *= .88 + .13 * kH; }
+      else if (id == 7) { c = vec3(.62); kRough = .35; }
+      else if (id == 8) { c = BEIGE * 1.05; kRough = .95; float q = (w + h) * 700.; kH = mix(.5, wave(q), seen(q)); c *= .86 + .2 * kH; }
+      else if (id == 4) { c = BEIGE; }
+      diffuseColor.rgb = c; }`).replace('#include <roughnessmap_fragment>', 'float roughnessFactor = kRough;').replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+      if (kDeep > 0.) { vec3 X = dFdx(-vViewPosition), Y = dFdy(-vViewPosition), A = cross(Y, normal), B = cross(normal, X); float D = dot(X, A); vec3 G = sign(D) * (dFdx(kH) * A + dFdy(kH) * B) * kDeep; float g = length(G) / max(abs(D), 1e-20); G *= min(1., .9 / max(g, 1e-4)); vec3 t = abs(D) * normal - G; if (dot(t, t) > 1e-20) normal = normalize(t); }`);
+  };
+  m.customProgramCacheKey = () => 'kedy' + colour; return m;
+}
+
 /** Adds what the look asks for. model: posed at rest; at: where its joints are; head: the group hats hang from, `inHead` metres to a unit of it round `skull`. */
 export function wear({ look, model, build, at, key, bones, rest, head, skull, inHead, mats, own }) {
   const part = {}; model.traverse(o => { if (o.isMesh) part[o.name] = o; }); const { unit, size } = build, k = unit / size, { a, b } = look, { tee, jeans, shoes, knit } = part, J = Object.fromEntries(Object.entries(at).map(([n, v]) => [n, v.clone().divideScalar(size)]));
@@ -350,6 +426,7 @@ export function wear({ look, model, build, at, key, bones, rest, head, skull, in
   const top = look.top, barefoot = look.socks === 'bare', socks = look.socks === 'none' || barefoot ? '' : look.socks, // '' with plain ones or none
     sandals = !!LEGS && look.shoes === 'sandals', rolled = !!LEGS && top !== 'dress' && (socks || sandals);
 
+  if (shoes && !sandals) { const c = KEDY[look.driver === true ? 0 : (look.seed || 0) % KEDY.length]; shoes.geometry = once(`kedy${key}`, () => kedy(shoes, k)); shoes.material = once('kedy' + c, () => kedyLook(c)); }
   const band = tee && TOPS_WITH_BAND.has(top) && once(`neck${key}`, () => neckband(tee, k)), trim = top === 'dress' ? a : b; if (band) add('neckband', band, keep('neckband' + trim, () => std({ color: trim, map: ribs() })), tee);
   if (top === 'dress') {
     const print = keep(`print${a}${b}`, () => std({ map: flowers(a, b, look.lite ? 256 : 512) }));
