@@ -57,8 +57,8 @@ def main():
     if not .56 <= w / h <= 2.4: die(f'--size {a.size}: the shape must be between 9:16 (1080x1920) and 2.4:1 (2580x1080)')
     big = w * h > 4096 * 2304 or max(w, h) > 4096; jobs = a.jobs or (2 if w * h > 2560 * 1440 else 4)  # H.264 stops there on most machines
     want = [s.strip() for s in a.shots.split(',') if s.strip()] if a.shots else []
-    for w in want:
-        if not any(i.startswith(w) for i, *_ in film): die(f'--shots {w}: no such shot (see --list-shots)')
+    for q in want:
+        if not any(i.startswith(q) for i, *_ in film): die(f'--shots {q}: no such shot (see --list-shots)')
     for tool in ['node', 'ffmpeg'] + ([] if a.silent or a.stills else ['fluidsynth']):
         if not shutil.which(tool): die(f'{tool} is not installed')
     kind = f'-{w}x{h}p{a.fps}' if w * 9 != h * 16 else '' if (h, a.fps) == (1080, 60) else f'-{h}p{a.fps}'; clips = os.path.join(WORK, 'clips' + kind)

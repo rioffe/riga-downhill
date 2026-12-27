@@ -233,7 +233,7 @@ export const SHOTS = [
     };
   } },
   { id: '27-up', a: 86, b: 92, set() {
-    const H = hill('arkadijas', EVENING), S = H.W.scene, up = s => H.yaw(s) + Math.PI; H.cityAt(up(60) - .01, 185); const v = 1.05;
+    const H = hill('arkadijas', EVENING), S = H.W.scene, up = s => H.yaw(s) + Math.PI; H.cityAt(up(60) + .03, 105); const v = 1.05;
     const all = [[you, 73, .95, 1], [ilze, 71.9, -.55, 0], [andris, 70.6, 2.15, 1], [juris, 69.6, -2.0, 0]].map(([l, s0, d, i]) => { const k = kart(l), f = kid(l); hide(k.m.kid.group); add(S, k, f); k.s0 = s0; k.d0 = d; k.i = i; k.f = f; return k; });
     return (t, dt) => {
       for (const k of all) { const s = k.s0 - v * t, y = up(s), p = H.at(s, k.d0), fist = V(.17 * (k.i ? 1 : -1), -.2, -.27);
