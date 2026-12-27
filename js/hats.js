@@ -19,7 +19,7 @@ const phiAt = (F, q, o = 0, y = q + (F.up || 0)) => y > 0 ? Math.acos(Math.min(1
 
 // Where each hat ends, as heights at angles from the face round to the back.
 const line = pts => az => { const q = Math.abs(az); for (let i = 1; i < pts.length; i++) if (q <= pts[i][0]) return lerp(pts[i - 1][1], pts[i][1], smooth(q, pts[i - 1][0], pts[i][0])); return pts.at(-1)[1]; };
-const EDGE = { helmet: line([[0, .02], [.8, .017], [1.38, -.072], [PI, -.066]]), cap: line([[0, .016], [1.5, .001], [PI, -.02]]), knit: line([[0, .006], [1.5, -.03], [PI, -.046]]) };
+export const EDGE = { helmet: line([[0, .02], [.8, .017], [1.38, -.072], [PI, -.066]]), cap: line([[0, .016], [1.5, .001], [PI, -.02]]), knit: line([[0, .006], [1.5, -.03], [PI, -.046]]) };
 
 const SKIN = .93, TIE = .045; // how far out the scalp is, as a part of the form; height at which plaits and ponytails are tied
 /** Moves a point of the hair, given in the hat's space, to where it lies with that hat on: flat on the skull under it, and free again further down.

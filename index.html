@@ -204,9 +204,9 @@ const SCHEMES = [
 ];
 const ROSTER = [
   { id: 'andris', hat: 'helmet', seed: 4, a: '#121212', b: '#d4a32a', stripe: 'twin', num: 1, wb: 'medium', br: 'large', bl: 'sandbag', skill: 0.98 },
-  { id: 'ilze', hat: 'helmet', seed: 8, girl: true, hair: '#d9b36c', a: '#ffd400', b: '#1f4fbf', stripe: 'chevron', num: 11, wb: 'short', br: 'small', bl: 'light', skill: 0.95 },
+  { id: 'ilze', top: 'overalls', ribbon: 'bows', socks: 'stripes', hat: 'helmet', seed: 8, girl: true, hair: '#d9b36c', a: '#ffd400', b: '#1f4fbf', stripe: 'chevron', num: 11, wb: 'short', br: 'small', bl: 'light', skill: 0.95 },
   { id: 'juris', top: 'knit', knit: 'zigzag', glasses: true, hat: 'cap', seed: 6, a: '#b9bec4', b: '#0c7c7a', stripe: 'twin', num: 3, wb: 'long', br: 'medium', bl: 'brick', skill: 0.97 },
-  { id: 'inga', top: 'flannel', hat: 'knit', seed: 9, girl: true, hair: '#a5441c', a: '#ff7a1a', b: '#121212', stripe: 'split', num: 5, wb: 'medium', br: 'medium', bl: 'sandbag', skill: 0.93 },
+  { id: 'inga', top: 'flannel', ribbon: 'bows', socks: 'star', hat: 'knit', seed: 9, girl: true, hair: '#a5441c', a: '#ff7a1a', b: '#121212', stripe: 'split', num: 5, wb: 'medium', br: 'medium', bl: 'sandbag', skill: 0.93 },
   { id: 'maris', top: 'flannel', hat: 'cap', seed: 11, a: '#7a1f1f', b: '#e9d8a6', stripe: 'center', num: 22, wb: 'long', br: 'large', bl: 'brick', skill: 0.9 },
   { id: 'peteris', top: 'knit', knit: 'star', hat: 'knit', seed: 12, a: '#0f5132', b: '#ffffff', stripe: 'none', num: 9, wb: 'short', br: 'medium', bl: 'light', skill: 0.86 },
 ];
@@ -216,11 +216,11 @@ const store = {
 };
 const cfg = Object.assign({ wb: 'medium', br: 'medium', bl: 'sandbag', a: '#c8102e', b: '#ffffff', stripe: 'center', num: 7,
   name: '', rivals: ['andris', 'ilze', 'inga'], hill: 'arkadijas',
-  who: 'boy', top: 'tee', knit: 'star', cut: 'swept', hairColor: '#6b4423', hat: 'helmet' }, store.get('cfg', {}));
+  who: 'boy', top: 'tee', knit: 'star', cut: 'swept', hairColor: '#6b4423', hat: 'helmet', ribbon: 'none', socks: 'none', shoes: 'keds', beads: 'no' }, store.get('cfg', {}));
 if (cfg.name === 'Rookie') cfg.name = ''; // the usual name, which older saves hold in English
 const riderName = () => cfg.name || W.rookie[cfg.who];
 /** The player as a look for makeKart. */
-const rider = () => ({ ...cfg, girl: cfg.who === 'girl', hair: cfg.hairColor, seed: 3, driver: true });
+const rider = () => { const girl = cfg.who === 'girl'; return { ...cfg, girl, hair: cfg.hairColor, seed: 3, driver: true, beads: girl && cfg.beads === 'yes', ...(!girl && { ribbon: 'none', top: cfg.top === 'dress' ? 'tee' : cfg.top, cut: cfg.cut === 'plaits' ? 'swept' : cfg.cut }) }; };
 const saveCfg = () => store.set('cfg', cfg);
 
 // ---------------------------------------------------------------- renderer
@@ -321,7 +321,7 @@ const pushKey = () => isTouch ? W.page.push : W.space; // what the messages say 
 
 // ---------------------------------------------------------------- garage UI
 const HAIR_COLOURS = ['#2e2018', '#6b4423', '#8a5a30', '#8a3d1c', '#c69a55', '#dcc07e'];
-const cutsFor = () => { const real = hasDriver(rider()) && cuts.length; return Object.fromEntries(Object.entries(W.cut).filter(([k]) => real ? cuts.includes(k) : CUTS[k])); };
+const cutsFor = () => { const real = hasDriver(rider()) && cuts.length; return Object.fromEntries(Object.entries(W.cut).filter(([k]) => real ? cuts.includes(k) && (k !== 'plaits' || cfg.who === 'girl') : CUTS[k])); };
 let tab = 0;
 const bars = (c) => {
   const st = kartStats(c);
@@ -329,7 +329,7 @@ const bars = (c) => {
   const v = [(top - 12.5) / 4.2, (st.mu - 0.5) / 0.25, (Math.sqrt(st.steerK) - 4.5) / 6, (1.8 - st.wobble) / 1.4];
   return `<div class="stats">${v.map((x, i) => `<span>${W.stats[i]}</span><div class="bar"><i style="width:${Math.round(clamp(x, 0.08, 1) * 100)}%"></i></div>`).join('')}</div>`;
 };
-const seg = (key, opts = W[key]) => `<div class="seg">${Object.entries(opts).map(([k, o]) => `<button data-act="${key}:${k}" class="${cfg[key] === k ? 'on' : ''}">${o}</button>`).join('')}</div>`;
+const seg = (key, opts = W[key], now = cfg[key], kind = '') => `<div class="seg ${kind}">${Object.entries(opts).map(([k, o]) => `<button data-act="${key}:${k}" class="${now === k ? 'on' : ''}">${o}</button>`).join('')}</div>`;
 const fmt = t => t == null ? '—' : `${Math.floor(t / 60)}:${(t % 60).toFixed(2).padStart(5, '0').replace('.', W.point)}`;
 function renderGarage() {
   $('#tabs').innerHTML = W.tabs.map((t, i) => `<button class="tab ${i === tab ? 'on' : ''}" data-tab="${i}"><b>${i + 1}</b>${t}</button>`).join('');
@@ -345,11 +345,13 @@ function renderGarage() {
     h += `<div class="group"><h3>${W.stripes}</h3>${seg('stripe')}</div>`;
     h += `<div class="group"><h3>${W.number}</h3><input type="number" min="1" max="99" data-field="num" value="${cfg.num}"></div>`;
   } else if (tab === 2) {
-    const cutNow = cutsFor();
+    const cutNow = cutsFor(), real = hasDriver(rider()), girl = cfg.who === 'girl', worn = rider().top, tops = Object.fromEntries(Object.entries(W.top).filter(([k]) => ['tee', 'knit', 'flannel'].includes(k) || (real && (girl || k !== 'dress'))));
     h += `<div class="group"><h3>${W.whoRides}</h3>${seg('who')}</div>`;
-    h += `<div class="group"><h3>${W.clothes}</h3>${seg('top')}${cfg.top === 'knit' ? `<div class="sub2">${seg('knit')}</div>` : ''}<div class="hint">${W.clothesHint}</div></div>`;
-    h += `<div class="group"><h3>${W.hair}</h3><div class="seg three">${Object.entries(cutNow).map(([k, n]) => `<button data-act="cut:${k}" class="${(cutNow[cfg.cut] ? cfg.cut : cfg.who === 'girl' ? 'braid' : 'crew') === k ? 'on' : ''}">${n}</button>`).join('')}</div>
+    h += `<div class="group"><h3>${W.clothes}</h3>${seg('top', tops, tops[worn] ? worn : 'tee', 'three')}${worn === 'knit' || (real && worn === 'cardigan') ? `<div class="sub2">${seg('knit')}</div>` : ''}<div class="hint">${W.clothesHint}</div></div>`;
+    h += `<div class="group"><h3>${W.hair}</h3><div class="seg three">${Object.entries(cutNow).map(([k, n]) => `<button data-act="cut:${k}" class="${(cutNow[rider().cut] ? rider().cut : cfg.who === 'girl' ? 'braid' : 'crew') === k ? 'on' : ''}">${n}</button>`).join('')}</div>
       <div class="hairs">${HAIR_COLOURS.map((c, i) => `<button class="sw ${cfg.hairColor === c ? 'on' : ''}" data-act="hairColor:${c}" style="background:${c}" title="${W.hairColours[i]}" aria-label="${W.hairColours[i]}"></button>`).join('')}</div></div>`;
+    if (real && girl) h += `<div class="group"><h3>${W.ribbons}</h3>${seg('ribbon')}${cfg.ribbon === 'none' || cfg.hat === 'none' ? '' : `<div class="hint">${W.ribbonHint}</div>`}</div>`;
+    if (real) h += `<div class="group"><h3>${W.details}</h3>${seg('socks')}<div class="sub2">${seg('shoes')}</div>${girl ? `<div class="sub2">${seg('beads')}</div>` : ''}</div>`;
     h += `<div class="group"><h3>${W.head}</h3>${seg('hat')}${cfg.hat === 'none' ? '' : `<div class="hint">${W.headHint}</div>`}</div>`;
   } else if (tab === 3) {
     h += `<div class="group"><h3>${W.racingName}</h3><input type="text" maxlength="16" data-field="name" value="${riderName().replace(/"/g, '&quot;')}" placeholder="${W.nameAsk}"><div class="hint">${W.nameHint}</div></div>`;
@@ -424,7 +426,7 @@ function beginRace() {
   player = makeRacer({ ...cfg }, T, ps[0], ps[1], { name: riderName(), nick: W.you, isPlayer: true, ai: false });
   player.model = makeKart(rider()); racers.push(player);
   racers.forEach((k, i) => {
-    const kid = makeKid({ a: ['#d9d2c0', '#2b5c9e', '#a8432f', '#3f7d52'][i], b: ['#a02c2c', '#ece6d8', '#ece6d8', '#e2b33a'][i], hat: ['cap', 'none', 'knit', 'cap'][i], seed: 40 + i, girl: i === 1, driver: ['toms', 'liga', 'edgars', 'dace'][i], top: ['tee', 'knit', 'flannel', 'knit'][i], knit: ['', 'stripes', '', 'star'][i], lite: true, stands: true });
+    const kid = makeKid({ a: ['#d9d2c0', '#2b5c9e', '#a8432f', '#3f7d52'][i], b: ['#a02c2c', '#ece6d8', '#ece6d8', '#e2b33a'][i], hat: ['cap', 'none', 'knit', 'cap'][i], seed: 40 + i, girl: i === 1, driver: ['toms', 'liga', 'edgars', 'dace'][i], top: ['tee', 'dress', 'flannel', 'cardigan'][i], knit: ['', 'stripes', '', 'star'][i], ribbon: 'bows', socks: ['none', 'none', 'none', 'star'][i], lite: true, stands: true });
     k.friend = { kid, on: true, v: 0, ph: i * 1.7, x: 0, z: 0, th: k.th, wave: 0, idx: k.idx };
     world.scene.add(k.model.group, kid.group);
   });

@@ -6,7 +6,7 @@ import { tex, canvasTex, pbr } from './assets.js';
 import { U, NOISE, makeSky, skyEnvironment, SKY_SUN_ANGLE, quality } from './render.js';
 import { PlantField, GrassField, GRASS_TINT } from './foliage.js';
 import { materials, mesh, rbox, cyl, makeKid, plant as setDown } from './kart.js';
-import { people } from './driver.js';
+import { people, isGirl } from './driver.js';
 import { motes } from './fx.js';
 
 const EXT = 45, OUT = 62;           // samples built past each end of the track; terrain half-width
@@ -258,7 +258,7 @@ export function getWorld(hill) {
   }
   // ---- the block came to watch
   const crowd = [], hats = ['cap', 'knit', 'none', 'cap', 'none', 'helmet'], tees = [['#c8102e', '#ece6d8'], ['#2b5c9e', '#ece6d8'], ['#e2b33a', '#2c4a7a'], ['#3f7d52', '#ece6d8'], ['#d9d2c0', '#a02c2c'], ['#7d4a86', '#e9d8a6']];
-  const spect = (s, d, k) => { const a = s / STEP, i = clamp(a | 0, 0, N - 2), f = F[i + EXT], x = f.x + f.sx * d + f.tx * (a - i) * STEP, z = f.z + f.sz * d + f.tz * (a - i) * STEP, t = tees[k % 6], kid = makeKid({ a: t[0], b: t[1], hat: hats[(k * 7 + 2) % 6], seed: k + 20, girl: k % 3 === 1, driver: people[k * 7 % people.length], top: ['flannel', 'tee', 'knit', 'tee', 'knit', 'flannel', 'tee'][k % 7], knit: ['star', 'stripes', 'plain', 'zigzag'][k % 4], lite: true, stands: true }); kid.group.position.set(x, T.heightAt(x, z, i) + .79, z); kid.group.rotation.y = Math.atan2(-f.sx * d, -f.sz * d) + (rnd() - .5) * .9; const sc = .92 + rnd() * .16; kid.group.scale.setScalar(sc); kid.group.position.y -= .79 * (1 - sc); scene.add(kid.group); crowd.push({ kid, ph: rnd() * 6, wild: rnd(), s, i, look: 0 }); };
+  const spect = (s, d, k) => { const a = s / STEP, i = clamp(a | 0, 0, N - 2), f = F[i + EXT], x = f.x + f.sx * d + f.tx * (a - i) * STEP, z = f.z + f.sz * d + f.tz * (a - i) * STEP, t = tees[k % 6], kid = makeKid({ a: t[0], b: t[1], hat: hats[(k * 7 + 2) % 6], seed: k + 20, girl: k % 3 === 1, driver: people[k * 7 % people.length], top: ['flannel', 'tee', 'knit', 'tee', 'knit', 'flannel', 'tee'][k % 7], knit: ['star', 'stripes', 'plain', 'zigzag'][k % 4], lite: true, stands: true, ...(isGirl({ driver: people[k * 7 % people.length] }) && { top: ['dress', 'overalls', 'cardigan', 'dress', 'knit'][k % 5], ribbon: ['bows', 'band'][k % 2], socks: ['none', 'stripes', 'star'][k % 3], shoes: k % 4 ? 'keds' : 'sandals', beads: k % 3 === 0 }) }); kid.group.position.set(x, T.heightAt(x, z, i) + .79, z); kid.group.rotation.y = Math.atan2(-f.sx * d, -f.sz * d) + (rnd() - .5) * .9; const sc = .92 + rnd() * .16; kid.group.scale.setScalar(sc); kid.group.position.y -= .79 * (1 - sc); scene.add(kid.group); crowd.push({ kid, ph: rnd() * 6, wild: rnd(), s, i, look: 0 }); };
   let ck = 0; for (const [s0, n] of [[T.pre + 1, 5], [T.finishS - 3, 7], [T.pre + hill.length * .5, 3]]) for (let i = 0; i < n; i++) { const sd = i % 2 ? 1 : -1; spect(s0 + i * 1.5 + rnd(), sd * (6.4 + rnd() * 1.6), ck++); }
 
   // ---- far away: the city

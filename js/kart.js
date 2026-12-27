@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { kartStats, clamp, lerp, mulberry32 } from './sim.js';
 import { tex, canvasTex, tiled, pbr } from './assets.js';
-import { makeDriver, hasDriver, buildOf } from './driver.js';
+import { makeDriver, hasDriver, buildOf, canWear } from './driver.js';
 import { headgear, star } from './hats.js';
 
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
@@ -146,6 +146,7 @@ const plaidBody = (a, b, px) => canvasTex(px, px / 2, (g, w, h) => {
 
 /** look: {a, b, num, hat, seed, girl, driver, top, knit}. Origin at the hips; `pose` places hands and feet in the kid's own space. */
 export function makeKid(look) {
+  if (!canWear(look)) look = { ...look, top: look.top === 'cardigan' ? 'knit' : hasDriver(look) ? 'flannel' : 'tee' };
   const m = materials(), rnd = mulberry32((look.seed || 1) * 331), skin = SKIN[rnd() * 3 | 0], hair = look.hair || HAIR[rnd() * HAIR.length | 0], cut = look.hat !== 'none' && !['crew', 'tail'].includes(look.cut) ? (look.girl ? 'braid' : 'crew') : CUTS[look.cut] ? look.cut : look.girl ? 'braid' : 'crew', own = []; // modelled hair can't be pressed under a hat, so there it is a plain cut
   const mine = x => (own.push(x), x), root = new THREE.Group(), torso = new THREE.Group(), head = new THREE.Group();
   root.add(torso); head.position.set(0, .505, -.005); torso.add(head);
@@ -156,7 +157,7 @@ export function makeKid(look) {
     shirt.side = THREE.DoubleSide;
     // fabrics; people beside the road share theirs
     const cloth = (key, make, o) => look.lite ? once('cloth' + key, () => fabric(make(), o)) : mine(fabric(make(), o)), fabric = (map, o) => new THREE.MeshStandardMaterial({ map, roughness: .95, side: THREE.DoubleSide, ...o }), { a, b } = look, kn = look.knit || 'star';
-    const wear = look.top === 'knit' ? { knit: cloth(`knit${a}${b}${kn}`, () => knitBody(a, b, kn, look.lite ? 512 : 1024)), knitSleeves: cloth('sleeve' + a, () => knitTile(a)) }
+    const wear = look.top === 'knit' || look.top === 'cardigan' ? { knit: cloth(`knit${a}${b}${kn}`, () => knitBody(a, b, kn, look.lite ? 512 : 1024)), knitSleeves: cloth('sleeve' + a, () => knitTile(a)) }
       : look.top === 'flannel' ? { knit: cloth(`plaid${a}${b}`, () => plaidBody(a, b, look.lite ? 512 : 1024)), knitSleeves: cloth(`tile${a}${b}`, () => plaidTile(a, b)), collar: cloth(`tile${a}${b}`, () => plaidTile(a, b)) } : {};
     const d = makeDriver(look, { shirt, denim: m.jeans[look.driver === true ? 0 : (look.seed || 0) % 4], ...wear }, h => { if (look.glasses) glasses(h, m); headgear(look, h, { m, mine }); });
     if (d) return { ...d, dispose() { d.dispose(); for (const x of own) { x.map?.dispose(); x.normalMap?.dispose(); x.dispose(); } } };

@@ -35,6 +35,7 @@ No build step: plain ES modules. Serve the folder with `python3 -m http.server` 
 | `js/foliage.js` | Procedural trees, grass, wind |
 | `js/kart.js` | Karts and kids (posed with IK) |
 | `js/hats.js` | Helmets, caps and knitted beanies, fitted to the head, with the hair pressed under them |
+| `js/clothes.js` | A dress, dungarees, a cardigan, two braids, ribbons, socks, sandals and beads, cut from the models' own shirts and jeans |
 | `js/driver.js` | Optional realistic people: skinned characters, posed with the same targets |
 | `js/lang.js` | Every word on the screen, in English, Latvian and Russian |
 | `js/garage.js` | The shed |
