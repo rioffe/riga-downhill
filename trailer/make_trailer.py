@@ -13,7 +13,7 @@
 It runs score.py, sounds.py and make.mjs, which can also be run one at a time. The film is 92 s, cut to its music. It is
 framed for 16:9, and most shots have a framing of their own for tall frames (see `tall` in film/shots.js). Needs numpy, FluidSynth, the MuseScore General SoundFont, ffmpeg, node, puppeteer and Chrome.
 """
-import argparse, os, re, shutil, subprocess, sys, threading, time
+import argparse, fcntl, os, re, shutil, subprocess, sys, threading, time
 
 HERE = os.path.dirname(os.path.abspath(__file__)); WORK = os.path.join(HERE, 'work')
 SIZES = {'720p': (1280, 720), '1080p': (1920, 1080), '1440p': (2560, 1440), '4k': (3840, 2160), '2160p': (3840, 2160),
@@ -50,7 +50,8 @@ def main():
     if a.list_shots:
         for i, s, e in film: print(f'  {i:<14} {int(s // 60)}:{s % 60:04.1f}  {e - s:.1f} s')
         return
-    m = re.fullmatch(r'(\d+)x(\d+)', a.size.lower()); w, h = SIZES.get(a.size.lower()) or (m and (int(m[1]), int(m[2]))) or die(f'--size {a.size}: want {", ".join(SIZES)} or WIDTHxHEIGHT')
+    a.size = a.size.lower().replace('×', 'x').replace('х', 'x')  # (the multiplication sign, and the Cyrillic letter)
+    m = re.fullmatch(r'(\d+)x(\d+)', a.size); w, h = SIZES.get(a.size) or (m and (int(m[1]), int(m[2]))) or die(f'--size {a.size}: want {", ".join(SIZES)} or WIDTHxHEIGHT')
     if w % 2 or h % 2: die(f'--size {a.size}: both must be even')
     if not 720 <= min(w, h) <= 2160: die('--size: the short side must be from 720 to 2160')
     if not .56 <= w / h <= 2.4: die(f'--size {a.size}: the shape must be between 9:16 (1080x1920) and 2.4:1 (2580x1080)')
@@ -71,8 +72,10 @@ def main():
     def sound():  # beside the pictures: it hardly uses the graphics card
         try:
             py = lambda f: os.path.join(HERE, f); score, mix = os.path.join(WORK, 'score.wav'), os.path.join(WORK, 'sound.wav')
-            if not newer(score, py('score.py'), py('SCRIPT.md')): run(sys.executable, py('score.py'))
-            if not newer(mix, py('sounds.py'), score): run(sys.executable, py('sounds.py'))
+            with open(os.path.join(WORK, 'sound.lock'), 'w') as lock:  # two films made at once share the sound: one makes it, the other waits
+                fcntl.flock(lock, fcntl.LOCK_EX)
+                if not newer(score, py('score.py'), py('SCRIPT.md')): run(sys.executable, py('score.py'))
+                if not newer(mix, py('sounds.py'), score): run(sys.executable, py('sounds.py'))
         except Exception as e: wrong.append(e)
     th = threading.Thread(target=sound)
     if not a.silent: th.start()
@@ -83,7 +86,7 @@ def main():
         if not a.silent: th.join()
     if wrong: raise wrong[0]
     if big: print('\n(larger than H.264 plays on most machines: this one is HEVC, 10-bit)')
-    print('\ntogether', flush=True); make('film', '--out', out, '--codec', 'hevc' if big else 'h264', '--crf', '14' if a.best else '20', '--preset', 'slower' if a.best else 'medium', *(['--silent', 'yes'] if a.silent else []))
+    print('\ntogether', flush=True); make('film', '--out', out, '--codec', 'hevc' if big else 'h264', '--crf', '14' if a.best else '20', '--preset', ('slow' if big else 'slower') if a.best else 'medium', *(['--silent', 'yes'] if a.silent else []))
     print(f'\n{out}\n{w}x{h}, 92 s, {os.path.getsize(out) / 1e6:.0f} MB, made in {time.time() - t0:.0f} s')
 
 if __name__ == '__main__':
