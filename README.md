@@ -31,7 +31,8 @@ No build step: plain ES modules. Serve the folder with `python3 -m http.server` 
 | --- | --- |
 | `index.html` | UI, input, sound, race loop, camera |
 | `js/sim.js` | Physics, tracks, AI. No rendering |
-| `js/world.js` | The parks: terrain, path, furniture, crowd, skyline |
+| `js/world.js` | The parks: terrain, path, furniture, crowd |
+| `js/riga.js` | Riga on the horizon: a small model of the Old Town, drawn once into the backdrop |
 | `js/foliage.js` | Procedural trees, grass, wind |
 | `js/kart.js` | Karts and kids (posed with IK) |
 | `js/hats.js` | Helmets, caps and knitted beanies, fitted to the head, with the hair pressed under them |

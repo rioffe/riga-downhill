@@ -67,13 +67,13 @@ const portrait = (id, a, look, act, from = [.5, .62, 2.35], fov = 27) => ({ id, 
 export const SHOTS = [
   // ------------------------------------------------------------ 0. the hill
   { id: '01-path', a: 0, b: 4, set() {
-    const H = hill('arkadijas', DAWN), b = looseBearing(); add(H.W.scene, b); H.cityAt(H.yaw(70) - .1, 110);
+    const H = hill('arkadijas', DAWN), b = looseBearing(); add(H.W.scene, b); H.cityAt(H.yaw(70) - .1, 12);
     const s = t => 43.62 + 1.6 * t + .2 * t * t;
     return t => { rollBearing(H, b, s(t), .1 - .32 * ramp(t, 0, 3) + Math.sin(t * 1.4) * .1, t); const c = 43.9 + 1.15 * t + .12 * t * t; shoot(H.at(c, .34, .1 + .02 * t), H.at(c + 3.2, -.08, .12), 38, { shake: .3, t }); return { scene: H.W.scene, focus: b.position, post: RACE }; };
   } },
   { id: '02-town', a: 4, b: 8, set() {
-    const H = hill('arkadijas', DAWN), b = looseBearing(); add(H.W.scene, b); H.cityAt(H.yaw(70) - .1, 110);
-    return t => { rollBearing(H, b, 56 + 3.4 * t, -.2 + Math.sin(t) * .15, t); const u = ease(t / 3.7); shoot(H.at(50 + 5 * u, .3 - .3 * u, .5 + 17.5 * u), H.at(60 + 30 * u, 0, .2 + 15.5 * u), 40 + 6 * u, { shake: .15, t }); return { scene: H.W.scene, focus: b.position, post: RACE }; };
+    const H = hill('arkadijas', DAWN), b = looseBearing(); add(H.W.scene, b); H.cityAt(H.yaw(70) - .1, 12);
+    return t => { rollBearing(H, b, 56 + 3.4 * t, -.2 + Math.sin(t) * .15, t); const u = ease(t / 3.7); shoot(H.at(50 + 5 * u, .3 - .3 * u, .5 + 17.5 * u), H.at(60 + 30 * u, 0, .2 + 17.6 * u), 40 + 6 * u, { shake: .15, t }); return { scene: H.W.scene, focus: b.position, post: RACE }; };
   } },
   // ------------------------------------------------------------ I. the shed
   { id: '03-build', a: 8, b: 16, set() {

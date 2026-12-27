@@ -8,6 +8,7 @@ import { PlantField, GrassField, GRASS_TINT } from './foliage.js';
 import { materials, mesh, rbox, cyl, makeKid, plant as setDown } from './kart.js';
 import { people, isGirl } from './driver.js';
 import { motes } from './fx.js';
+import { drawRiga, VIEW } from './riga.js';
 
 const EXT = 45, OUT = 62;           // samples built past each end of the track; terrain half-width
 const LOOK = {
@@ -62,30 +63,6 @@ function terrainMaterial(kind) {
       .replace('#include <normal_fragment_maps>', `{ vec3 N = inverseTransformDirection(normal, viewMatrix); float nf = 1. / (1. + length(vViewPosition) * .02); normal = normalize((viewMatrix * vec4(normalize(N + vec3(1., 0., 0.) * gN.x * nf + vec3(0., 0., 1.) * gN.y * nf), 0.)).xyz); }`);
   };
   m.customProgramCacheKey = () => 'terrain' + kind; return m;
-}
-
-// ---------------------------------------------------------------- Riga on the horizon
-function skylineTexture() {
-  return canvasTex(4096, 512, (g, w, h) => {
-    const r = mulberry32(1986), base = h - 60, layer = (col, fn) => { g.fillStyle = col; g.strokeStyle = col; fn(); };
-    const spire = (x, tw, th, tiers) => { // baroque Riga steeple: tower, stacked onion galleries, needle
-      g.fillRect(x - tw / 2, base - th, tw, th); let y = base - th, q = tw;
-      for (let i = 0; i < tiers; i++) { g.beginPath(); g.moveTo(x - q * .62, y); g.bezierCurveTo(x - q * .7, y - q * .5, x - q * .25, y - q * .55, x - q * .27, y - q * .8); g.lineTo(x + q * .27, y - q * .8); g.bezierCurveTo(x + q * .25, y - q * .55, x + q * .7, y - q * .5, x + q * .62, y); g.fill(); y -= q * .78; g.fillRect(x - q * .3, y - q * .42, q * .6, q * .45); y -= q * .4; q *= .72; }
-      g.beginPath(); g.moveTo(x - q * .42, y); g.lineTo(x, y - q * 3.8); g.lineTo(x + q * .42, y); g.fill(); g.fillRect(x - .8, y - q * 4.6, 1.6, q);
-    };
-    const roofs = (y0, hMin, hVar, step) => { for (let x = 0; x < w;) { const bw = step * (.6 + r()), bh = hMin + r() * hVar; g.beginPath(); g.moveTo(x, base + 60); g.lineTo(x, base - bh); if (r() < .6) g.lineTo(x + bw / 2, base - bh - bw * .35); g.lineTo(x + bw, base - bh); g.lineTo(x + bw, base + 60); g.fill(); if (r() < .3) g.fillRect(x + bw * .7, base - bh - bw * .3, 3, bw * .3); x += bw; } };
-    layer('rgba(136,154,172,.85)', () => { roofs(0, 8, 16, 60); for (const x of [620, 760, 860, 3300, 3450, 3600]) for (let k = 0; k < 3; k++) g.fillRect(x + k * 44, base - 44 - r() * 14, 36, 60); });
-    layer('rgba(112,132,153,.93)', () => { // Zaķusala TV tower, finished in 1986: three legs and a needle
-      const x = 3060; g.lineWidth = 7; for (const d of [-34, 0, 34]) { g.beginPath(); g.moveTo(x + d, base + 20); g.quadraticCurveTo(x + d * .25, base - 70, x, base - 130); g.stroke(); } g.fillRect(x - 7, base - 190, 14, 70); g.beginPath(); g.ellipse(x, base - 150, 17, 9, 0, 0, 7); g.fill(); g.fillRect(x - 4, base - 270, 8, 90); g.fillRect(x - 1.8, base - 345, 3.6, 90);
-      const s = 1420; for (let i = 0; i < 5; i++) { const q = 96 - i * 19, y = base - i * 34; g.fillRect(s - q / 2, y - 34, q, 36); } g.beginPath(); g.moveTo(s - 9, base - 168); g.lineTo(s, base - 236); g.lineTo(s + 9, base - 168); g.fill(); }); // Academy of Sciences
-    layer('rgba(92,112,134,.97)', () => {
-      spire(1960, 30, 104, 3); g.fillRect(1975, base - 48, 120, 50);                      // St Peter's
-      spire(1790, 40, 74, 1); g.fillRect(1808, base - 44, 110, 46);                        // the Dome
-      { const x = 2170; g.fillRect(x - 12, base - 76, 24, 76); g.beginPath(); g.moveTo(x - 14, base - 76); g.lineTo(x, base - 168); g.lineTo(x + 14, base - 76); g.fill(); g.fillRect(x + 10, base - 38, 74, 40); } // St James's
-      { const x = 2320; g.fillRect(x - 11, base - 60, 22, 60); g.beginPath(); g.moveTo(x - 12, base - 60); g.lineTo(x, base - 132); g.lineTo(x + 12, base - 60); g.fill(); } roofs(0, 12, 22, 34); });
-    layer('rgba(84,108,100,.97)', () => { for (let x = 0; x < w; x += 7) { const q = 13 + 13 * vnoise(x * .02, 3) + r() * 7; g.beginPath(); g.ellipse(x, base + 18, 11, q, 0, 0, 7); g.fill(); } g.fillRect(0, base + 18, w, 60); });
-    const f = g.createLinearGradient(0, base - 60, 0, h); f.addColorStop(0, 'rgba(255,255,255,0)'); f.addColorStop(1, 'rgba(206,216,218,.75)'); g.globalCompositeOperation = 'source-atop'; g.fillStyle = f; g.fillRect(0, 0, w, h);
-  });
 }
 
 function bannerTex(text, checker) {
@@ -262,8 +239,9 @@ export function getWorld(hill) {
   let ck = 0; for (const [s0, n] of [[T.pre + 1, 5], [T.finishS - 3, 7], [T.pre + hill.length * .5, 3]]) for (let i = 0; i < n; i++) { const sd = i % 2 ? 1 : -1; spect(s0 + i * 1.5 + rnd(), sd * (6.4 + rnd() * 1.6), ck++); }
 
   // ---- far away: the city
-  const w = 2.6, cg = new THREE.CylinderGeometry(1250, 1250, 440, 64, 1, true, T.headingAt(N - 1) - w / 2, w); cg.attributes.uv.array.forEach((v, i, a) => { if (!(i & 1)) a[i] = 1 - v; }); // seen from inside; Old Town lines up with the finishing straight
-  const city = new THREE.Mesh(cg, new THREE.MeshBasicMaterial({ map: skylineTexture(), transparent: true, side: THREE.BackSide, fog: false, depthWrite: false })); city.renderOrder = -5; city.frustumCulled = false; scene.add(city);
+  const w = VIEW.wide, far = 1250, cityYaw = T.headingAt(N - 1), cg = new THREE.CylinderGeometry(far, far, far * (VIEW.high - VIEW.low), 64, 1, true, cityYaw - w / 2, w); cg.attributes.uv.array.forEach((v, i, a) => { if (!(i & 1)) a[i] = 1 - v; }); // seen from inside; Old Town lines up with the finishing straight
+  const city = new THREE.Mesh(cg, new THREE.MeshBasicMaterial({ color: new THREE.Color(1.5, 1.5, 1.5), transparent: true, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor, side: THREE.BackSide, fog: false, depthWrite: false })); city.renderOrder = -5; city.frustumCulled = false; scene.add(city);
+  const citySun = Math.sin(sunYaw - cityYaw) > 0 ? -1 : 1, drawCity = () => { const t = drawRiga(W, citySun, horizon, look.elev < 30 ? 1 : 0); if (city.material.map !== t) { city.material.map = t; city.material.needsUpdate = true; } };
   const birds = []; for (let i = 0; i < 9; i++) { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute([0, 0, .16, 0, 0, -.12, -.42, 0, -.08, 0, 0, .16, .42, 0, -.08, 0, 0, -.12], 3)); const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ color: 0x1b2026, side: THREE.DoubleSide })); m.frustumCulled = false; scene.add(m); birds.push({ m, r: 16 + i * 3.7, w: .32 + (i % 4) * .07, h: 17 + (i * 5) % 9, ph: i * 1.9 }); }
   scene.add(motes(500, 26, 26, .5));
 
@@ -278,11 +256,11 @@ export function getWorld(hill) {
     /** The height of the drawn ground at x, z; i: a track sample near there. */
     floor,
     lift(s, d) { const a = s / STEP + EXT, i = Math.min(F.length - 2, a | 0); return lerp(lift(i, d), lift(i + 1, d), a - i); },
-    activate() { U.uSunDir.value.copy(sunDir); U.uSunGlow.value.copy(glow); this.applyQuality(); field.last.set(1e9, 0, 0); },
+    activate() { U.uSunDir.value.copy(sunDir); U.uSunGlow.value.copy(glow); this.applyQuality(); drawCity(); field.last.set(1e9, 0, 0); },
     applyQuality() { grass.setDensity(quality.q.grass); const n = quality.q.shadow; if (sun.shadow.mapSize.x !== n) { sun.shadow.mapSize.set(n, n); sun.shadow.map?.dispose(); sun.shadow.map = null; } },
     /** focus: where the race leader-of-attention is; t: seconds */
     update(camera, focus, t) {
-      U.uEye.value.copy(camera.position); sky.position.copy(camera.position); city.position.copy(camera.position); city.position.y += 150; camera.getWorldDirection(dir); field.update(camera.position, dir, quality.tier === 'low' ? 22 : 42); grass.update(camera.position, quality.q);
+      U.uEye.value.copy(camera.position); sky.position.copy(camera.position); city.position.copy(camera.position); city.position.y += far * (VIEW.high + VIEW.low) / 2; camera.getWorldDirection(dir); field.update(camera.position, dir, quality.tier === 'low' ? 22 : 42); grass.update(camera.position, quality.q);
       // the shadow box sits ahead of the camera and moves in whole texels, so edges don't crawl
       const dl = Math.hypot(dir.x, dir.z) || 1; c.set(camera.position.x + dir.x / dl * 34, focus.y, camera.position.z + dir.z / dl * 34); right.set(-sunDir.z, 0, sunDir.x).normalize(); up.crossVectors(sunDir, right).normalize(); const tx = 92 / quality.q.shadow, a = c.dot(right), b = c.dot(up);
       c.addScaledVector(right, Math.round(a / tx) * tx - a).addScaledVector(up, Math.round(b / tx) * tx - b); sun.target.position.copy(c); sun.position.copy(c).addScaledVector(sunDir, 130);
