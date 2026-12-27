@@ -108,7 +108,7 @@ function shirtTexture(a, b, num) {
 }
 
 function glasses(head, m) { // thin wire frames, from the chemist on Brīvības iela
-  for (const s of [-1, 1]) { mesh(once('lens', () => new THREE.TorusGeometry(.0215, .0016, 6, 28)), m.dark, s * .031, GLASSES_Y, .108, head).rotation.y = s * .12; const a = mesh(once('temple', () => new THREE.CylinderGeometry(.0013, .0013, .1, 5).rotateX(Math.PI / 2)), m.dark, s * .063, GLASSES_Y + .004, .055, head); a.rotation.y = s * -.2; }
+  for (const s of [-1, 1]) { mesh(once('spectacles', () => new THREE.TorusGeometry(.0215, .0016, 6, 28)), m.dark, s * .031, GLASSES_Y, .108, head).rotation.y = s * .12; const a = mesh(once('temple', () => new THREE.CylinderGeometry(.0013, .0013, .1, 5).rotateX(Math.PI / 2)), m.dark, s * .063, GLASSES_Y + .004, .055, head); a.rotation.y = s * -.2; }
   mesh(once('bridge', () => new THREE.CylinderGeometry(.0014, .0014, .02, 5).rotateZ(Math.PI / 2)), m.dark, 0, GLASSES_Y + .004, .111, head);
 }
 const GLASSES_Y = -.034;
@@ -271,7 +271,7 @@ function plateTexture(c) {
   });
 }
 function noseTexture(c) {
-  return canvasTex(256, 256, (g, w, h) => { g.drawImage(tex.plywood.diff.image, 0, 0, w, h); strokes(g, 6, 6, w - 12, h - 12, c.a); if (c.stripe !== 'none') strokes(g, w / 2 - 22, 6, 44, h - 12, c.b); g.save(); g.translate(w / 2, h / 2 + 6); g.rotate(Math.PI); roundel(g, 0, 0, 58, c.num); g.restore(); scuffs(g, w, h, 40); });
+  return canvasTex(256, 256, (g, w, h) => { g.drawImage(tex.plywood.diff.image, 0, 0, w, h); strokes(g, 6, 6, w - 12, h - 12, c.a); if (c.stripe !== 'none') strokes(g, w / 2 - 22, 6, 44, h - 12, c.b); g.save(); g.translate(w / 2, h / 2 + 6); roundel(g, 0, 0, 58, c.num); g.restore(); scuffs(g, w, h, 40); });
 }
 const _a = V(), _b = V(), _c = V();
 // A steering rope: tied to the axle, up to the fist, through it, and a short tail hanging out past the thumb.
@@ -306,6 +306,46 @@ const blobTex = () => once('blob', () => canvasTex(128, 128, (g, w) => { const r
 const KNOT = { x: .3, y: .052, z: .012 }; // where the ropes are tied, from the middle of the front axle
 const SEAT = { reach: .66, z: -.022, y: .016, back: -.26, sole: .3, ankle: .088, heel: .053 };
 
+/** Lifts or lowers a kart until its lowest wheel, of radius r, stands on the ground. floor(x, z): the height of the ground. */
+export function settle(group, wheels, r, floor) {
+  group.updateMatrixWorld(true); let gap = 9;
+  for (const w of wheels) { w.getWorldPosition(_a); _b.set(1, 0, 0).transformDirection(w.matrixWorld); if (_b.y > 0) _b.negate(); const m = Math.sqrt(Math.max(1e-6, 1 - _b.y * _b.y)); _c.set(_b.x * _b.y, _b.y * _b.y - 1, _b.z * _b.y).multiplyScalar(r / m); _a.add(_c).addScaledVector(_b, .017); gap = Math.min(gap, _a.y - floor(_a.x, _a.z)); }
+  group.position.y -= gap; group.updateMatrixWorld(true); return gap;
+}
+// The points under each shoe of a skinned kid, picked once: the lowest ones as the kid was made.
+const soles = new WeakMap();
+function solesOf(kid) {
+  if (soles.has(kid)) return soles.get(kid); const L = [], R = [];
+  kid.group.traverse(o => {
+    if (!o.isSkinnedMesh) return; const side = o.skeleton.bones.map(b => /left(foot|toe)/i.test(b.name) ? L : /right(foot|toe)/i.test(b.name) ? R : null), p = o.geometry.attributes.position, I = o.geometry.attributes.skinIndex, G = o.geometry.attributes.skinWeight;
+    for (let i = 0; i < p.count; i++) { let b = 0; for (let c = 1; c < 4; c++) if (G.getComponent(i, c) > G.getComponent(i, b)) b = c; side[I.getComponent(i, b)]?.push({ o, i, y: _a.fromBufferAttribute(p, i).applyMatrix4(o.bindMatrix).y }); }
+  });
+  const out = [L, R].map(l => { let lo = 1e9, hi = -1e9; for (const q of l) { lo = Math.min(lo, q.y); hi = Math.max(hi, q.y); } const low = l.filter(q => q.y < lo + (hi - lo) * .16), n = Math.ceil(low.length / 60); return low.filter((q, i) => i % n === 0); }); soles.set(kid, out); return out;
+}
+/** How far the lowest point of each shoe is above the ground, left and right, in the pose P. */
+export function shoes(kid, P, floor) {
+  return solesOf(kid).map((l, k) => {
+    if (!l.length) { kid.group.localToWorld(_a.copy(k ? P.footR : P.footL)); return _a.y - .02 * kid.group.scale.y - floor(_a.x, _a.z); } // a modelled kid
+    let m = 9; for (const q of l) { q.o.getVertexPosition(q.i, _a); q.o.localToWorld(_a); m = Math.min(m, _a.y - floor(_a.x, _a.z)); } return m;
+  });
+}
+/**
+ * Poses a kid with the shoes on the ground: each foot moves until its sole is `up` (left, right) above it, and where a leg can't reach
+ * that low the whole kid comes down. flat: a kid standing still keeps the soles flat on the slope. after(): the body has moved.
+ */
+export function plant(kid, P, floor, up = [0, 0], { flat = false, after, rounds = 3 } = {}) {
+  const g = kid.group, y = g.rotation.y, dx = Math.sin(y) * .15, dz = Math.cos(y) * .15, x = g.position.x, z = g.position.z, sc = g.scale.y;
+  P.toe.set(0, (floor(x + dx, z + dz) - floor(x - dx, z - dz)) / .3, 1).normalize(); P.sole = flat ? (P.flat ||= V()).set(0, -P.toe.z, P.toe.y) : null; if (flat) { P.footL.y += .08; P.footR.y += .08; }
+  const pose = () => { kid.pose(P); g.updateMatrixWorld(true); }; pose(); let c;
+  for (let i = 0; i < rounds; i++) { c = shoes(kid, P, floor); P.footL.y += (up[0] - c[0]) / sc; P.footR.y += (up[1] - c[1]) / sc; pose(); }
+  c = shoes(kid, P, floor); const off = Math.min(c[0] - up[0], c[1] - up[1]); if (Math.abs(off) < .001) return [c[0] - up[0], c[1] - up[1], 0];
+  g.position.y -= off; g.updateMatrixWorld(true); if (after) { P.footL.y += off / sc; P.footR.y += off / sc; after(); pose(); } return [c[0] - up[0] - off, c[1] - up[1] - off, off];
+}
+/** How a friend stands to push a kart by its backrest: bent over the back of the deck with the feet behind it. z: where the hips are, along the kart. */
+export function pushStance({ hands, end }) {
+  const over = hands[0].z - end, ahead = clamp(over + .16, .46, .7), z = hands[0].z - ahead, reach = lerp(.26, .2, clamp((over - .5) / .25, 0, 1)), low = Math.max(0, .52 - hands[0].y);
+  return { z, x: .05, hipY: .65 - low * 1.2, hips: lerp(.5, .8, (ahead - .46) / .24), pitch: lerp(1.05, 1.4, (ahead - .46) / .24) + low * 4, reach, foot: Math.min(-.15, end - z - .02 - reach), high: .12 }; // foot: how far behind the hips the steps are centred
+}
 /** c: {a, b, stripe, num, wb, br, bl, hat, girl, seed, driver} */
 export function makeKart(c) {
   const m = materials(), st = kartStats(c), L = st.L, r = st.wheelR, group = new THREE.Group(), own = [], mine = x => (own.push(x), x);
@@ -339,7 +379,7 @@ export function makeKart(c) {
   mesh(cyl(.02, .02, .008, 20), m.steel, 0, .096, 0, front); mesh(cyl(.0125, .0125, .02, 6), m.steel, 0, .106, 0, front); // king-pin
   // the skinned driver sits where his back meets the backrest and his soles meet the board under the nose plate
   const sits = hasDriver(c), fit = buildOf(c), thick = fit.size * (1 + (fit.girth - 1) * .8), restZ = frontZ + .07, seatZ = Math.max(rearZ + .06, frontZ - (sits ? SEAT.reach * fit.size : .74)), backZ = seatZ - .165;
-  const backT = lacquer(plateTexture(c)), back = mesh(once('back', () => { const s = new THREE.Shape(); s.moveTo(-.23, -.17); s.lineTo(.23, -.17); s.lineTo(.23, .11); s.quadraticCurveTo(.23, .17, .17, .18); s.lineTo(-.17, .18); s.quadraticCurveTo(-.23, .17, -.23, .11); s.closePath(); const g = new THREE.ExtrudeGeometry(s, { depth: .016, bevelEnabled: true, bevelSize: .002, bevelThickness: .002, bevelSegments: 1 }), p = g.attributes.position, uv = g.attributes.uv; for (let i = 0; i < g.groups[0].count; i++) uv.setXY(i, .5 - p.getX(i) / .46, (p.getY(i) + .17) / .35); return g; }), [backT, m.plyEdge], 0, deckY + .185, backZ - .02, group); back.rotation.x = -.2;
+  const backT = lacquer(plateTexture(c)), back = mesh(once('back', () => { const s = new THREE.Shape(); s.moveTo(-.23, -.17); s.lineTo(.23, -.17); s.lineTo(.23, .11); s.quadraticCurveTo(.23, .17, .17, .18); s.lineTo(-.17, .18); s.quadraticCurveTo(-.23, .17, -.23, .11); s.closePath(); const g = new THREE.ExtrudeGeometry(s, { depth: .016, bevelEnabled: true, bevelSize: .002, bevelThickness: .002, bevelSegments: 1 }), p = g.attributes.position, uv = g.attributes.uv; for (let i = 0; i < g.groups[0].count; i++) uv.setXY(i, .5 + (p.getZ(i) > .008 ? 1 : -1) * p.getX(i) / .46, (p.getY(i) + .17) / .35); return g; }), [backT, m.plyEdge], 0, deckY + .185, backZ - .02, group); back.rotation.x = -.2;
   for (const x of [-.17, .17]) { const b = mesh(rbox(.03, .24, .03), m.beam, x, deckY + .09, backZ - .09, group); b.rotation.x = .62; }
   // side rails and painted nose plate
   for (const x of [-1, 1]) mesh(rbox(.028, .06, Math.round(L * 58) / 100, .005), paintB, x * .255, deckY + .022, deckZ - .08, group);
@@ -356,7 +396,7 @@ export function makeKart(c) {
   if (c.bl === 'sandbag') { const g = once('sack', () => { const s = new THREE.SphereGeometry(.12, 26, 18), p = s.attributes.position; for (let i = 0; i < p.count; i++) { const x = p.getX(i), y = p.getY(i), z = p.getZ(i), q = 1 + .05 * Math.sin(x * 60 + z * 30) + .03 * Math.sin(y * 90); p.setXYZ(i, Math.sign(x) * Math.pow(Math.abs(x) / .12, .75) * .17 * q, Math.max(-.055, y * .62) * q, z * .72 * q); } s.computeVertexNormals(); return s; }); mesh(g, m.hessian, 0, deckY + .065, bz, group); for (const x of [-.07, .07]) mesh(once('tie', () => T4(new THREE.TorusGeometry(.083, .006, 6, 28), 0, 0, 0, 0, Math.PI / 2, 0, V(1, .82, 1.05))), m.rope, x, deckY + .062, bz, group); }
   if (c.bl === 'brick') for (const [x, y, ry] of [[-.095, 0, .05], [.095, 0, -.04], [-.08, 1, -.08], [.1, 1, .1]]) mesh(rbox(.16, .062, .1, .006), m.brick, x, deckY + .044 + y * .064, bz, group).rotation.y = ry;
   // soft contact shadow
-  const blob = new THREE.Mesh(once('blobG', () => new THREE.PlaneGeometry(1.15, 1)), once('blobM', () => new THREE.MeshBasicMaterial({ map: blobTex(), transparent: true, depthWrite: false, opacity: .75, polygonOffset: true, polygonOffsetFactor: -6, polygonOffsetUnits: -6 }))); blob.rotation.x = -Math.PI / 2; blob.scale.y = len * 1.2; blob.position.set(0, .012, 0); blob.renderOrder = 2; group.add(blob);
+  const blob = new THREE.Mesh(once('blobG', () => new THREE.PlaneGeometry(1.15, 1)), once('blobM', () => new THREE.MeshBasicMaterial({ map: blobTex(), transparent: true, depthWrite: false, opacity: .75, polygonOffset: true, polygonOffsetFactor: 0, polygonOffsetUnits: -16 }))); blob.rotation.x = -Math.PI / 2; blob.scale.y = len * 1.2; blob.position.set(0, .012, 0); blob.renderOrder = 2; group.add(blob);
 
   const kid = makeKid(c); kid.group.position.set(0, deckY + (sits ? (.098 + SEAT.y) * thick : .098), seatZ + (sits ? (.165 + SEAT.z) * thick - .165 + (c.top && c.top !== 'tee' ? .012 : 0) : 0)); group.add(kid.group);
   const hy = kid.group.position.y, ropes = [0, 1].map(() => mesh(ropeGeometry(), m.rope, 0, 0, 0, group)); ropes.forEach(q => { q.name = 'rope'; q.frustumCulled = false; own.push(q.geometry); });
@@ -401,5 +441,6 @@ export function makeKart(c) {
     const fp = flagG.attributes.position; for (let i = 0; i < fp.count; i++) { const z = flagBase[i * 3 + 2], q = -z / .24; fp.setX(i, Math.sin(q * 6 - t * (8 + sp * 14)) * .035 * q); fp.setY(i, flagBase[i * 3 + 1] - q * q * .09 * (1 - sp)); } fp.needsUpdate = true;
   }
   update(0, 0);
-  return { group, update, dispose() { kid.dispose(); for (const x of own) { if (x.isMaterial && x.map) x.map.dispose(); x.dispose(); } } };
+  back.updateMatrix(); const grab = { hands: [.12, -.12].map(x => V(x, .15, -.03).applyMatrix4(back.matrix)), end: zB }; // for whoever pushes: the top of the backrest from behind, and where the deck ends
+  return { group, grab, wheels, update, dispose() { kid.dispose(); for (const x of own) { if (x.isMaterial && x.map) x.map.dispose(); x.dispose(); } } };
 }

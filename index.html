@@ -181,7 +181,7 @@ import * as THREE from 'three';
 import { G, STEP, clamp, lerp, approach, WHEELBASE, BEARINGS, BALLAST, HILLS, kartStats, makeRacer, pushKart, stepKart, collideKarts, aiControl } from './js/sim.js';
 import { loadAssets, canvasTex } from './js/assets.js';
 import { canvas, renderer, quality, resize, renderFrame, U } from './js/render.js';
-import { makeKart, makeKid, CUTS } from './js/kart.js';
+import { makeKart, makeKid, pushStance, settle, plant, CUTS } from './js/kart.js';
 import { loadDriver, castReady, hasDriver, cuts } from './js/driver.js';
 import { getWorld } from './js/world.js';
 import { makeGarage } from './js/garage.js';
@@ -516,11 +516,11 @@ function syncAll(dt) {
   const T = world.T;
   for (const k of racers) {
     const L = k.st.L, fx = Math.sin(k.th), fz = Math.cos(k.th);
-    const hF = T.heightAt(k.x + fx * L / 2, k.z + fz * L / 2, k.idx), hB = T.heightAt(k.x - fx * L / 2, k.z - fz * L / 2, k.idx);
-    const hL = T.heightAt(k.x + fz * 0.4, k.z - fx * 0.4, k.idx), hR = T.heightAt(k.x - fz * 0.4, k.z + fx * 0.4, k.idx);
-    const g = k.model.group;
-    g.position.set(k.x, (hF + hB) / 2 + world.lift(k.s, k.d) + (k.grass ? Math.sin(k.spin * 3) * 0.01 : 0), k.z);
-    g.rotation.set(Math.atan2(hB - hF, L), k.th, Math.atan2(hL - hR, 0.8), 'YXZ');
+    const floor = (x, z) => world.floor(x, z, k.idx), hF = floor(k.x + fx * L / 2, k.z + fz * L / 2), hB = floor(k.x - fx * L / 2, k.z - fz * L / 2);
+    const hL = floor(k.x + fz * 0.4, k.z - fx * 0.4), hR = floor(k.x - fz * 0.4, k.z + fx * 0.4);
+    const g = k.model.group, tx = Math.atan2(hB - hF, L), tz = Math.atan2(hL - hR, 0.8), ease = dt > 0 && Math.abs(tx - g.rotation.x) + Math.abs(tz - g.rotation.z) < 0.3 ? 1 - Math.exp(-dt * 30) : 1; // the kerb is a bump, not a jolt
+    g.position.set(k.x, (hF + hB) / 2, k.z); g.rotation.set(lerp(g.rotation.x, tx, ease), k.th, lerp(g.rotation.z, tz, ease), 'YXZ');
+    settle(g, k.model.wheels, k.st.wheelR, floor); if (k.grass) g.position.y += Math.abs(Math.sin(k.spin * 1.5)) * 0.015;
     k.model.update(k.del, k.spin, { dt, t: clock + k.friend.ph * 3, speed: k.speed, brake: k.brake || k.finished && k.speed > 0.4 });
     kickUp(k, dt, g.position.y); runFriend(k, dt);
     if (k.tag) k.tag.visible = Math.hypot(k.x - camera.position.x, k.z - camera.position.z) > 9;
@@ -543,9 +543,9 @@ function kickUp(k, dt, y) {
 // the friend who pushes you off, runs until they can't keep up, then stands and waves
 const FP = { handL: new THREE.Vector3(), handR: new THREE.Vector3(), footL: new THREE.Vector3(), footR: new THREE.Vector3(), toe: new THREE.Vector3(0, 0, 1), kneeUp: 0, kneeFwd: 1, kneeOut: 0.12 };
 function runFriend(k, dt) {
-  const f = k.friend, g = f.kid.group, T = world.T, fs = Math.sin(k.th), fc = Math.cos(k.th), back = k.st.L / 2 + 0.72;
+  const f = k.friend, g = f.kid.group, T = world.T, fs = Math.sin(k.th), fc = Math.cos(k.th), S = f.stance ||= pushStance(k.model.grab);
   if (f.on) {
-    f.x = k.x - fs * back; f.z = k.z - fc * back; f.th = k.th; f.v = k.speed; f.idx = k.idx;
+    f.x = k.x + fs * S.z + fc * S.x; f.z = k.z + fc * S.z - fs * S.x; f.th = k.th; f.v = k.speed; f.idx = k.idx;
     if (mode === 'race' && (k.speed > 6.6 || k.s > T.pre + 24)) f.on = false;
   } else {
     f.v = Math.max(0, f.v - dt * 3.2); f.x += Math.sin(f.th) * f.v * dt; f.z += Math.cos(f.th) * f.v * dt;
@@ -553,12 +553,14 @@ function runFriend(k, dt) {
   }
   const far = Math.hypot(f.x - camera.position.x, f.z - camera.position.z); g.visible = far < 80; if (!g.visible) return;
   f.ph += dt * (2.2 + f.v * 2.1) * (f.v > 0.3 ? 1 : 0);
-  const run = Math.min(1, f.v / 2.5), push = f.on ? 1 : 0, bob = Math.abs(Math.sin(f.ph)) * 0.05 * run, w = f.wave, y = T.heightAt(f.x, f.z, f.idx), hipY = 0.79 - 0.09 * push;
-  g.position.set(f.x, y + hipY + bob - 0.03 * run, f.z); g.rotation.y = f.th; const sw = Math.sin(f.ph), cw = Math.cos(f.ph), st = 0.36 * run, idle = push * (1 - run) * 0.22, ground = -hipY + 0.035;
-  FP.footL.set(0.1, ground + Math.max(0, cw) * 0.24 * run - bob, sw * st + idle - 0.1 * push); FP.footR.set(-0.1, ground + Math.max(0, -cw) * 0.24 * run - bob, -sw * st - idle - 0.1 * push);
-  if (push) { FP.handL.set(0.15, -0.3 - bob, 0.42); FP.handR.set(-0.15, -0.3 - bob, 0.42); }
+  const run = Math.min(1, f.v / 2.5), push = f.on ? 1 : 0, bob = Math.abs(Math.sin(f.ph)) * 0.05 * run, w = f.wave, floor = (x, z) => world.floor(x, z, f.idx), y = floor(f.x, f.z), hipY = push ? S.hipY : 0.79;
+  g.position.set(f.x, y + hipY + bob - 0.03 * run, f.z); g.rotation.y = f.th; const sw = Math.sin(f.ph), cw = Math.cos(f.ph), st = (push ? S.reach : 0.36) * run, idle = push * (1 - run) * S.reach, ground = -hipY + 0.035, high = (push ? S.high : 0.24) * run, foot = push * S.foot;
+  FP.footL.set(0.1, ground + Math.max(0, cw) * high - bob, sw * st + idle + foot); FP.footR.set(-0.1, ground + Math.max(0, -cw) * high - bob, -sw * st - idle + foot);
+  const hold = () => [FP.handL, FP.handR].forEach((h, i) => g.worldToLocal(k.model.group.localToWorld(h.copy(k.model.grab.hands[i]))));
+  if (push) { g.updateMatrixWorld(true); k.model.group.updateMatrixWorld(true); hold(); } // both hands on the backrest
   else { const wv = Math.sin(clock * 9 + f.ph) * 0.12; FP.handL.set(0.2, lerp(0.08, -0.13, w), lerp(0.18 - sw * 0.2 * run, 0.05, w)); FP.handR.set(-0.22 + wv * w, lerp(0.08, 0.74, w), lerp(0.18 + sw * 0.2 * run, 0.08, w)); }
-  FP.pitch = 0.72 * push + 0.2 * run * (1 - push); FP.headPitch = -FP.pitch * 0.75; FP.twist = sw * 0.15 * run * (1 - push); f.kid.pose(FP);
+  FP.hips = S.hips * push; FP.pitch = S.pitch * push + 0.2 * run * (1 - push); FP.headPitch = -FP.pitch * 0.75; FP.twist = sw * 0.15 * run * (1 - push);
+  plant(f.kid, FP, floor, [Math.max(0, cw) * high, Math.max(0, -cw) * high], { flat: !push && f.v < 0.05, after: push ? hold : null, rounds: far < 25 ? 3 : 1 });
 }
 
 const _look = new THREE.Vector3(), _cp = new THREE.Vector3();

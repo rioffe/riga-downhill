@@ -5,7 +5,7 @@ import { PATH_HALF, STEP, clamp, lerp, hash2, vnoise, mulberry32, profile, build
 import { tex, canvasTex, pbr } from './assets.js';
 import { U, NOISE, makeSky, skyEnvironment, SKY_SUN_ANGLE, quality } from './render.js';
 import { PlantField, GrassField, GRASS_TINT } from './foliage.js';
-import { materials, mesh, rbox, cyl, makeKid } from './kart.js';
+import { materials, mesh, rbox, cyl, makeKid, plant as setDown } from './kart.js';
 import { people } from './driver.js';
 import { motes } from './fx.js';
 
@@ -24,7 +24,7 @@ function shape(d, s) {
 }
 
 function terrainMaterial(kind) {
-  const path = kind === 'path', m = new THREE.MeshStandardMaterial({ roughness: 1, polygonOffset: path, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+  const path = kind === 'path', m = new THREE.MeshStandardMaterial({ roughness: 1 });
   m.onBeforeCompile = s => {
     const t = (n, k) => ({ value: tex[n][k] });
     Object.assign(s.uniforms, U, path ? { a1: t('asphalt_04', 'diff'), a1n: t('asphalt_04', 'nor'), a2: t('asphalt_02', 'diff'), a2n: t('asphalt_02', 'nor'), a1r: t('asphalt_04', 'rough') } : { gr: t('leafy_grass', 'diff'), grn: t('leafy_grass', 'nor'), lf: t('forest_leaves_02', 'diff'), lfn: t('forest_leaves_02', 'nor') }, { dt: t('forrest_ground_03', 'diff'), dtn: t('forrest_ground_03', 'nor') });
@@ -169,6 +169,16 @@ export function getWorld(hill) {
   };
   const ground = new THREE.Mesh(ribbon(lanes, 0, true), terrainMaterial('ground')); ground.receiveShadow = true; scene.add(ground);
   const path = new THREE.Mesh(ribbon([-PATH_HALF, -3.3, -2.2, -1.1, 0, 1.1, 2.2, 3.3, PATH_HALF], .02, false), terrainMaterial('path')); path.receiveShadow = true; scene.add(path);
+  // the height of the ground as it is drawn, for whatever stands on it
+  const net = m => { const sd = m.geometry.attributes.aSD, p = m.geometry.attributes.position.array; let n = 1; while (sd.getX(n) === sd.getX(0)) n++; const rows = sd.count / n; return { p, n, rows, s0: sd.getX(0), ds: (sd.getX(sd.count - 1) - sd.getX(0)) / (rows - 1) }; };
+  // the height of triangle a b c over x z, or null beside it
+  const tri = (p, a, b, c, x, z) => { a *= 3; b *= 3; c *= 3; const ux = p[b] - p[a], uz = p[b + 2] - p[a + 2], vx = p[c] - p[a], vz = p[c + 2] - p[a + 2], qx = x - p[a], qz = z - p[a + 2], k = ux * vz - uz * vx; if (Math.abs(k) < 1e-9) return null; const u = (qx * vz - qz * vx) / k, v = (ux * qz - uz * qx) / k; return u < -1e-5 || v < -1e-5 || u + v > 1.00002 ? null : p[a + 1] + u * (p[b + 1] - p[a + 1]) + v * (p[c + 1] - p[a + 1]); };
+  const road = net(path), wood = net(ground), spot = {};
+  const read = (g, x, z, s) => {
+    const c = Math.floor((s - g.s0) / g.ds) + 1; for (const e of [0, 1, -1, 2, -2]) { const r = c + e; if (r < 1 || r >= g.rows) continue; for (let j = 1; j < g.n; j++) { const o = r * g.n + j, h = tri(g.p, o - g.n - 1, o - 1, o - g.n, x, z) ?? tri(g.p, o - g.n, o - 1, o, x, z); if (h !== null) return h; } }
+    return null;
+  };
+  const floor = (x, z, i) => { const q = T.sample(x, z, i, spot), s = q.s; return read(road, x, z, s) ?? read(wood, x, z, s) ?? q.h; };
   const plain = new THREE.Mesh(new THREE.CircleGeometry(1450, 48), new THREE.MeshStandardMaterial({ color: 0x3c4a2a, roughness: 1 })); plain.rotation.x = -Math.PI / 2; plain.position.set(T.px[N - 1], T.H[N - 1] - 9, T.pz[N - 1]); scene.add(plain);
 
   // ---- granite kerb stones, some sunk or shifted
@@ -200,7 +210,7 @@ export function getWorld(hill) {
       const s = .6 + rnd() * .8; im.setMatrixAt(c, m4.compose(V(x, lerp(f.h + profile(d, f.s), g.h + profile(d, g.s), u) + .026, z), q4.setFromEuler(e4.set((rnd() - .5) * .5, rnd() * 6.28, (rnd() - .5) * .5)), V(s, s, s))); im.setColorAt(c++, col.setHSL(.085 + rnd() * .09, .55, .16 + rnd() * .22)); } im.count = c; im.receiveShadow = true; im.frustumCulled = false; scene.add(im); }
 
   // ---- decals: chalk drawings by the start, painted lines
-  const decal = (s0, d0, wid, len, map, o = {}) => { const g = new THREE.PlaneGeometry(1, 1, 8, 8), p = g.attributes.position; for (let i = 0; i < p.count; i++) { const s = s0 + p.getY(i) * len, d = d0 - p.getX(i) * wid, a = s / STEP + EXT, f = F[a | 0], h = F[(a | 0) + 1], u = a % 1; p.setXYZ(i, lerp(f.x + f.sx * d, h.x + h.sx * d, u), lerp(f.h, h.h, u) + profile(d, s) + .028, lerp(f.z + f.sz * d, h.z + h.sz * d, u)); } g.computeVertexNormals(); const m = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ map, transparent: true, roughness: .95, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4, ...o })); m.receiveShadow = true; m.renderOrder = 1; scene.add(m); };
+  const decal = (s0, d0, wid, len, map, o = {}) => { const g = new THREE.PlaneGeometry(1, 1, 8, 8), p = g.attributes.position; for (let i = 0; i < p.count; i++) { const s = s0 + p.getY(i) * len, d = d0 - p.getX(i) * wid, a = s / STEP + EXT, f = F[a | 0], h = F[(a | 0) + 1], u = a % 1; p.setXYZ(i, lerp(f.x + f.sx * d, h.x + h.sx * d, u), 0, lerp(f.z + f.sz * d, h.z + h.sz * d, u)); p.setY(i, floor(p.getX(i), p.getZ(i), Math.round(s / STEP)) + .003); } g.computeVertexNormals(); const m = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ map, transparent: true, roughness: .95, depthWrite: false, polygonOffset: true, polygonOffsetFactor: 0, polygonOffsetUnits: -16, ...o })); m.receiveShadow = true; m.renderOrder = 1; scene.add(m); };
   decal(T.pre + 7, 2.6, 2.2, 2.6, chalkTex(0)); decal(T.pre + 5, -2.4, 1.8, 1.8, chalkTex(1)); decal(T.pre + 13, 0, 1.6, 2.2, chalkTex(2)); decal(T.pre - 11, -.4, 1.7, 1.7, chalkTex(1)); for (let s = T.pre + 60; s < T.finishS - 30; s += 90 + rnd() * 90) decal(s, (rnd() - .5) * 4, 1.5, 1.7, chalkTex(1 + (rnd() * 2 | 0)));
   const worn = checker => canvasTex(1024, 96, (g, w, h) => { const q = 32; for (let x = 0; x < w; x += q) for (let y = 0; y < h; y += q) { g.fillStyle = checker && ((x + y) / q) % 2 ? 'rgba(20,20,20,.85)' : 'rgba(238,234,222,.92)'; g.fillRect(x, y, q, q); } g.globalCompositeOperation = 'destination-out'; for (let i = 0; i < 2600; i++) { g.fillStyle = `rgba(0,0,0,${Math.random() * .7})`; g.fillRect(Math.random() * w, Math.random() * h, 1 + Math.random() * 6, 1 + Math.random() * 3); } });
   decal(T.pre, 0, 8.7, .55, worn(false)); decal(T.finishS, 0, 8.7, .9, worn(true));
@@ -225,7 +235,8 @@ export function getWorld(hill) {
     const i = Math.round(s / STEP), g = new THREE.Group(); g.position.set(T.px[i], T.H[i], T.pz[i]); g.rotation.y = T.headingAt(i); scene.add(g); const y5 = profile(5.6, s);
     for (const x of [-5.6, 5.6]) { mesh(cyl(.055, .08, 4.3, 12), M.beam, x, 2.1 + y5, 0, g).rotation.z = (x > 0 ? 1 : -1) * .02; mesh(cyl(.03, .035, 2.4, 8), M.beam, x + Math.sign(x) * .62, 1.05 + y5, 0, g).rotation.z = Math.sign(x) * .5; }
     const bg = new THREE.PlaneGeometry(10.9, 1.15, 40, 4), p = bg.attributes.position; for (let k = 0; k < p.count; k++) { const u = p.getX(k) / 5.45; p.setY(k, p.getY(k) - .16 * (1 - u * u)); p.setZ(k, Math.sin(u * 9) * .05 + Math.sin(u * 23 + p.getY(k) * 3) * .018); } bg.computeVertexNormals();
-    const b = mesh(bg, new THREE.MeshStandardMaterial({ map: bannerTex(text, checker), normalMap: tex.hessian_230.nor, normalScale: new THREE.Vector2(.3, .3), side: THREE.DoubleSide, roughness: .95 }), 0, 3.62, 0, g); b.rotation.y = Math.PI;
+    const b = mesh(bg, new THREE.MeshStandardMaterial({ map: bannerTex(text, checker), normalMap: tex.hessian_230.nor, normalScale: new THREE.Vector2(.3, .3), roughness: .95 }), 0, 3.62, 0, g); b.rotation.y = Math.PI;
+    const rg = bg.clone(), ru = rg.attributes.uv, rm = b.material.clone(); for (let k = 0; k < ru.count; k++) ru.setX(k, 1 - ru.getX(k)); rm.side = THREE.BackSide; mesh(rg, rm, 0, 0, 0, b); // lettered on the other side too
     for (const [z0, z1] of [[0, 9], [0, -9]]) for (const sd of [-1, 1]) for (let k = 0; k < 16; k++) { const t = (k + .5) / 16; flags.push({ x: g.position.x + T.sx[i] * sd * 5.6 + T.tx[i] * lerp(z0, z1, t), z: g.position.z + T.sz[i] * sd * 5.6 + T.tz[i] * lerp(z0, z1, t), y: T.heightAt(g.position.x + T.tx[i] * lerp(z0, z1, t), g.position.z + T.tz[i] * lerp(z0, z1, t), i) + y5 + lerp(4, 1.7, t) - Math.sin(t * Math.PI) * .5, r: T.headingAt(i), k }); }
   };
   gate(T.pre, 'STARTS', false); gate(T.finishS, 'FINIŠS', true);
@@ -247,7 +258,7 @@ export function getWorld(hill) {
   }
   // ---- the block came to watch
   const crowd = [], hats = ['cap', 'knit', 'none', 'cap', 'none', 'helmet'], tees = [['#c8102e', '#ece6d8'], ['#2b5c9e', '#ece6d8'], ['#e2b33a', '#2c4a7a'], ['#3f7d52', '#ece6d8'], ['#d9d2c0', '#a02c2c'], ['#7d4a86', '#e9d8a6']];
-  const spect = (s, d, k) => { const a = s / STEP, i = clamp(a | 0, 0, N - 2), f = F[i + EXT], x = f.x + f.sx * d + f.tx * (a - i) * STEP, z = f.z + f.sz * d + f.tz * (a - i) * STEP, t = tees[k % 6], kid = makeKid({ a: t[0], b: t[1], hat: hats[(k * 7 + 2) % 6], seed: k + 20, girl: k % 3 === 1, driver: people[k * 7 % people.length], top: ['flannel', 'tee', 'knit', 'tee', 'knit', 'flannel', 'tee'][k % 7], knit: ['star', 'stripes', 'plain', 'zigzag'][k % 4], lite: true, stands: true }); kid.group.position.set(x, T.heightAt(x, z, i) + .79, z); kid.group.rotation.y = Math.atan2(-f.sx * d, -f.sz * d) + (rnd() - .5) * .9; const sc = .92 + rnd() * .16; kid.group.scale.setScalar(sc); kid.group.position.y -= .79 * (1 - sc); scene.add(kid.group); crowd.push({ kid, ph: rnd() * 6, wild: rnd(), s, look: 0 }); };
+  const spect = (s, d, k) => { const a = s / STEP, i = clamp(a | 0, 0, N - 2), f = F[i + EXT], x = f.x + f.sx * d + f.tx * (a - i) * STEP, z = f.z + f.sz * d + f.tz * (a - i) * STEP, t = tees[k % 6], kid = makeKid({ a: t[0], b: t[1], hat: hats[(k * 7 + 2) % 6], seed: k + 20, girl: k % 3 === 1, driver: people[k * 7 % people.length], top: ['flannel', 'tee', 'knit', 'tee', 'knit', 'flannel', 'tee'][k % 7], knit: ['star', 'stripes', 'plain', 'zigzag'][k % 4], lite: true, stands: true }); kid.group.position.set(x, T.heightAt(x, z, i) + .79, z); kid.group.rotation.y = Math.atan2(-f.sx * d, -f.sz * d) + (rnd() - .5) * .9; const sc = .92 + rnd() * .16; kid.group.scale.setScalar(sc); kid.group.position.y -= .79 * (1 - sc); scene.add(kid.group); crowd.push({ kid, ph: rnd() * 6, wild: rnd(), s, i, look: 0 }); };
   let ck = 0; for (const [s0, n] of [[T.pre + 1, 5], [T.finishS - 3, 7], [T.pre + hill.length * .5, 3]]) for (let i = 0; i < n; i++) { const sd = i % 2 ? 1 : -1; spect(s0 + i * 1.5 + rnd(), sd * (6.4 + rnd() * 1.6), ck++); }
 
   // ---- far away: the city
@@ -264,6 +275,8 @@ export function getWorld(hill) {
   const W = {
     hill, T, scen, scene, sky, sun, map,
     /** How far the drawn ground sits above the simulated one at track position (s, d). */
+    /** The height of the drawn ground at x, z; i: a track sample near there. */
+    floor,
     lift(s, d) { const a = s / STEP + EXT, i = Math.min(F.length - 2, a | 0); return lerp(lift(i, d), lift(i + 1, d), a - i); },
     activate() { U.uSunDir.value.copy(sunDir); U.uSunGlow.value.copy(glow); this.applyQuality(); field.last.set(1e9, 0, 0); },
     applyQuality() { grass.setDensity(quality.q.grass); const n = quality.q.shadow; if (sun.shadow.mapSize.x !== n) { sun.shadow.mapSize.set(n, n); sun.shadow.map?.dispose(); sun.shadow.map = null; } },
@@ -274,8 +287,8 @@ export function getWorld(hill) {
       const dl = Math.hypot(dir.x, dir.z) || 1; c.set(camera.position.x + dir.x / dl * 34, focus.y, camera.position.z + dir.z / dl * 34); right.set(-sunDir.z, 0, sunDir.x).normalize(); up.crossVectors(sunDir, right).normalize(); const tx = 92 / quality.q.shadow, a = c.dot(right), b = c.dot(up);
       c.addScaledVector(right, Math.round(a / tx) * tx - a).addScaledVector(up, Math.round(b / tx) * tx - b); sun.target.position.copy(c); sun.position.copy(c).addScaledVector(sunDir, 130);
       for (const k of crowd) { const g = k.kid.group, d = Math.hypot(g.position.x - camera.position.x, g.position.z - camera.position.z); g.visible = d < 110; if (d > 60) { if (k.posed) continue; } k.posed = true;
-        const ex = clamp(1.3 - Math.hypot(g.position.x - focus.x, g.position.z - focus.z) / 26, k.wild * .25, 1), w = Math.sin(t * (6 + k.wild * 4) + k.ph), hop = Math.abs(Math.sin(t * 5.5 + k.ph)) * .07 * ex * (k.wild > .4 ? 1 : 0); g.position.y0 ??= g.position.y; g.position.y = g.position.y0 + hop;
-        P.handL.set(lerp(.2, .24 + w * .1, ex), lerp(-.13, .74, ex), lerp(.05, .06, ex)); P.handR.set(-lerp(.2, .22 - w * .1, k.wild > .5 ? ex : 0), lerp(-.13, .72, k.wild > .5 ? ex : 0), .07); P.footL.y = P.footR.y = -.755 - hop * .3; P.lean = w * .05 * ex; P.pitch = .03; let yaw = Math.atan2(focus.x - g.position.x, focus.z - g.position.z) - g.rotation.y; yaw = Math.atan2(Math.sin(yaw), Math.cos(yaw)); P.look = clamp(yaw, -1.1, 1.1); P.twist = P.look * .25; k.kid.pose(P); }
+        const ex = clamp(1.3 - Math.hypot(g.position.x - focus.x, g.position.z - focus.z) / 26, k.wild * .25, 1), w = Math.sin(t * (6 + k.wild * 4) + k.ph), hop = Math.abs(Math.sin(t * 5.5 + k.ph)) * .07 * ex * (k.wild > .4 ? 1 : 0); if (!k.stand) { P.footL.set(.11, -.755, .02); P.footR.set(-.11, -.755, -.02); P.handL.set(.2, -.13, .05); P.handR.set(-.2, -.13, .07); P.lean = P.pitch = P.look = P.twist = 0; setDown(k.kid, P, (x, z) => floor(x, z, k.i), [0, 0], { flat: true }); k.stand = { y: g.position.y, L: P.footL.y, R: P.footR.y, toe: P.toe.clone(), sole: P.sole.clone() }; } g.position.y = k.stand.y + hop;
+        P.handL.set(lerp(.2, .24 + w * .1, ex), lerp(-.13, .74, ex), lerp(.05, .06, ex)); P.handR.set(-lerp(.2, .22 - w * .1, k.wild > .5 ? ex : 0), lerp(-.13, .72, k.wild > .5 ? ex : 0), .07); P.footL.y = k.stand.L - hop * .3; P.footR.y = k.stand.R - hop * .3; P.toe.copy(k.stand.toe); P.sole = (P.flat ||= V()).copy(k.stand.sole); P.lean = w * .05 * ex; P.pitch = .03; let yaw = Math.atan2(focus.x - g.position.x, focus.z - g.position.z) - g.rotation.y; yaw = Math.atan2(Math.sin(yaw), Math.cos(yaw)); P.look = clamp(yaw, -1.1, 1.1); P.twist = P.look * .25; k.kid.pose(P); }
       for (const b of birds) { const a = t * b.w + b.ph; b.m.position.set(focus.x + dir.x / dl * 45 + Math.cos(a) * b.r, focus.y + b.h + Math.sin(a * 2.3) * 2, focus.z + dir.z / dl * 45 + Math.sin(a) * b.r); b.m.rotation.set(0, -a, .35); const f = Math.sin(t * 11 + b.ph) * .2 * (Math.sin(t * .8 + b.ph) > -.2 ? 1 : .15), p = b.m.geometry.attributes.position; p.setY(2, f); p.setY(4, f); p.needsUpdate = true; }
     },
   };
