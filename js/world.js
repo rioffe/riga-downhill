@@ -152,7 +152,7 @@ export function getWorld(hill) {
     for (let q = 0; q < (past ? 2 : 1.5); q++) { const d = past ? lerp(PATH_HALF + 3, 58, rnd()) : lerp(34, 60, Math.pow(rnd(), 1.2)); if (d > ext[a][s] - 1) continue; const p = at(f, a, d * sd); if (f.k * sd > 0 && Math.abs(p.d) < d - 3) continue; plant(rnd() < hill.pines ? (rnd() < .4 ? 'spruce' : 'pine') : (rnd() < .4 ? 'birch' : rnd() < .85 ? 'linden' : 'spruce'), p.x + (rnd() - .5) * 2, p.y - .15, p.z + (rnd() - .5) * 2, .9 + rnd() * .55, rnd() * 6.28); }
     if (rnd() < .55) { const d = lerp(31.5, 36, rnd()); if (d < ext[a][s] - 1) { const p = at(f, a, d * sd); if (Math.abs(p.d) > d - 3) plant('bush', p.x, p.y - .1, p.z, 1.2 + rnd() * .9, rnd() * 6); } } // the hedge
   }
-  const field = new PlantField(scene, plants, quality.q.samples > 0);
+  const field = new PlantField(scene, plants, true);
 
   // ---- ground
   const cols = [60, 52, 45, 39, 35, 32, 29, 26, 23, 20, 17.5, 15, 13, 11, 9.5, 8.2, 7.1, 6.2, 5.5, 4.95, 4.55, 4.2], lanes = [...cols.map(d => -d), 0, ...cols.slice().reverse()];
@@ -265,10 +265,10 @@ export function getWorld(hill) {
     /** How far the drawn ground sits above the simulated one at track position (s, d). */
     lift(s, d) { const a = s / STEP + EXT, i = Math.min(F.length - 2, a | 0); return lerp(lift(i, d), lift(i + 1, d), a - i); },
     activate() { U.uSunDir.value.copy(sunDir); U.uSunGlow.value.copy(glow); this.applyQuality(); field.last.set(1e9, 0, 0); },
-    applyQuality() { const n = quality.q.shadow; if (sun.shadow.mapSize.x !== n) { sun.shadow.mapSize.set(n, n); sun.shadow.map?.dispose(); sun.shadow.map = null; } },
+    applyQuality() { grass.setDensity(quality.q.grass); const n = quality.q.shadow; if (sun.shadow.mapSize.x !== n) { sun.shadow.mapSize.set(n, n); sun.shadow.map?.dispose(); sun.shadow.map = null; } },
     /** focus: where the race leader-of-attention is; t: seconds */
     update(camera, focus, t) {
-      sky.position.copy(camera.position); city.position.copy(camera.position); city.position.y += 150; camera.getWorldDirection(dir); field.update(camera.position, dir, quality.tier === 'low' ? 22 : 42); grass.update(camera.position, quality.q);
+      U.uEye.value.copy(camera.position); sky.position.copy(camera.position); city.position.copy(camera.position); city.position.y += 150; camera.getWorldDirection(dir); field.update(camera.position, dir, quality.tier === 'low' ? 22 : 42); grass.update(camera.position, quality.q);
       // the shadow box sits ahead of the camera and moves in whole texels, so edges don't crawl
       const dl = Math.hypot(dir.x, dir.z) || 1; c.set(camera.position.x + dir.x / dl * 34, focus.y, camera.position.z + dir.z / dl * 34); right.set(-sunDir.z, 0, sunDir.x).normalize(); up.crossVectors(sunDir, right).normalize(); const tx = 92 / quality.q.shadow, a = c.dot(right), b = c.dot(up);
       c.addScaledVector(right, Math.round(a / tx) * tx - a).addScaledVector(up, Math.round(b / tx) * tx - b); sun.target.position.copy(c); sun.position.copy(c).addScaledVector(sunDir, 130);

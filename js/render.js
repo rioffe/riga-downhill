@@ -6,6 +6,8 @@ import { tex } from './assets.js';
 export const U = {
   uTime: { value: 0 }, uSunDir: { value: new THREE.Vector3(0, 1, 0) },
   uSunGlow: { value: new THREE.Color(0, 0, 0) }, uGrassFar: { value: 60 },
+  uEye: { value: new THREE.Vector3() }, // the player's camera, also during the shadow pass
+  uMorph: { value: new THREE.Vector2(26, 39) }, uMSAA: { value: 1 },
 };
 export const NOISE = /* glsl */`
 float h21(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
@@ -25,6 +27,8 @@ C.fog_fragment = `#ifdef USE_FOG
   float fogS = max(0., dot(vFogRay / max(fogD, 1e-4), uSunDir));
   gl_FragColor.rgb = mix(gl_FragColor.rgb, fogColor + uSunGlow * (pow(fogS, 5.) + .25 * fogS), min(fogF, .96));
 #endif`;
+// Shadows fade out towards the edge of the shadow map instead of being cut off.
+C.shadowmap_pars_fragment = C.shadowmap_pars_fragment.replace('return shadow;', 'vec2 se = abs(shadowCoord.xy - .5); return mix(shadow, 1., smoothstep(.44, .5, max(se.x, se.y)));');
 THREE.Material.prototype.onBeforeCompile = function (s) { Object.assign(s.uniforms, U); };
 
 export const canvas = document.querySelector('#c');
@@ -48,16 +52,17 @@ export const quality = {
     this.tier = this.pref === 'auto' ? (matchMedia('(pointer: coarse)').matches ? 'medium' : 'high') : pref;
     this.apply();
   },
-  apply() { U.uGrassFar.value = this.q.grassFar; resize(); this.onchange?.(); },
-  // In auto mode, step down when the frame rate stays under ~45 fps.
-  acc: 0, n: 0,
+  apply() { this.pending = null; this.acc = this.n = 0; U.uGrassFar.value = this.q.grassFar; U.uMSAA.value = this.q.samples ? 1 : 0; const near = this.tier === 'low' ? 22 : 42; U.uMorph.value.set(near - 16, near - 3); resize(); this.onchange?.(); },
+  // In auto mode, step down when the frame rate stays under ~45 fps, but only between races: a change mid-race is visible.
+  acc: 0, n: 0, pending: null,
+  settle() { if (this.pending) { this.tier = this.pending; this.apply(); } },
   tick(ms) {
     if (this.pref !== 'auto' || ms > 200) return;
     this.acc += ms;
     if (++this.n < 90) return;
     const avg = this.acc / this.n; this.acc = this.n = 0;
     const i = ORDER.indexOf(this.tier);
-    if (avg > 22 && i < 2) { this.tier = ORDER[i + 1]; this.apply(); }
+    if (avg > 22 && i < 2) this.pending = ORDER[avg > 40 ? 2 : i + 1];
   },
 };
 
@@ -135,7 +140,7 @@ const finalMat = pass({ t: { value: null }, bloom: { value: null }, rays: { valu
   void main(){
     vec2 v = vUv - center; float edge = smoothstep(.22, .85, length(v * vec2(min(aspect, 1.6), 1.)));
     vec3 c = texture2D(t, vUv).rgb;
-    if (blur * edge > .002) { float j = h21(gl_FragCoord.xy + time); for (int i = 1; i < 8; i++) c += texture2D(t, vUv - v * blur * edge * (float(i) - j) / 7.).rgb; c /= 8.; }
+    if (blur * edge > .002) { float j = h21(gl_FragCoord.xy); for (int i = 1; i < 8; i++) c += texture2D(t, vUv - v * blur * edge * (float(i) - j) / 7.).rgb; c /= 8.; }
     c = mix(c, texture2D(bloom, vUv).rgb, bloomAmt) + texture2D(rays, vUv).rgb;
     c = aces(c * exposure);
     float l = dot(c, vec3(.2126, .7152, .0722));

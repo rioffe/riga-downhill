@@ -75,27 +75,30 @@ function leafAtlas() {
   return atlas;
 }
 
+// Detail morph: well before the swap to the simple model, the extra leaves and twigs shrink into their stems
+// and the remaining leaves grow, so both models look identical at the moment they are exchanged.
 const SWAY = /* glsl */`
 #ifdef USE_INSTANCING
-  vec3 wo = (instanceMatrix * vec4(0., 0., 0., 1.)).xyz; vec2 wd = windAt(wo.xz);
+  vec3 wo = (instanceMatrix * vec4(0., 0., 0., 1.)).xyz; float eyeD = distance(wo.xz, uEye.xz), mk = smoothstep(uMorph.x, uMorph.y, eyeD);
+  transformed = aMorph.xyz + (transformed - aMorph.xyz) * (1. + aMorph.w * mk); vec2 wd = windAt(wo.xz);
   float wh = max(0., position.y) / uTall; transformed.xz += wd * wh * wh * uSway;
   #ifdef LEAFY
-    float ph = uTime * 4.2 + position.x * 5. + position.z * 4. + wo.x; transformed += vec3(sin(ph), sin(ph * 1.3) * .7, cos(ph * .9)) * .035 * aFlut;
+    float ph = uTime * 2.8 + position.x * 5. + position.z * 4. + wo.x; transformed += vec3(sin(ph), sin(ph * 1.3) * .7, cos(ph * .9)) * .035 * aFlut * (1. - smoothstep(12., 40., eyeD));
   #endif
 #endif`;
 function swayPatch(s, tall, sway, leafy) {
   Object.assign(s.uniforms, U, { uTall: { value: tall }, uSway: { value: sway } });
-  s.vertexShader = (leafy ? '#define LEAFY\nattribute float aFlut;\n' : '') + 'uniform float uTall, uSway;\n' + WIND + s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>' + SWAY);
+  s.vertexShader = (leafy ? '#define LEAFY\nattribute float aFlut;\n' : '') + 'attribute vec4 aMorph; uniform vec3 uEye; uniform vec2 uMorph; uniform float uTall, uSway;\n' + WIND + s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>' + SWAY);
 }
 // Alpha-to-coverage edges; alpha is boosted with distance so far crowns stay full.
-const leafAlpha = '#include <map_fragment>\n vec2 lt = vMapUv * 1024.; float lod = max(0., .5 * log2(max(dot(dFdx(lt), dFdx(lt)), dot(dFdy(lt), dFdy(lt))))); diffuseColor.a *= 1. + lod * .28;';
+const leafAlpha = '#include <map_fragment>\n vec2 lt = vMapUv * 1024.; float lod = max(0., .5 * log2(max(dot(dFdx(lt), dFdx(lt)), dot(dFdy(lt), dFdy(lt))))); diffuseColor.a *= 1. + min(lod, 4.) * .28;';
 
 function leafMaterial(tall, sway, a2c) {
   const m = new THREE.MeshStandardMaterial({ map: leafAtlas(), vertexColors: true, roughness: 0.75, side: THREE.DoubleSide, alphaTest: 0.35, alphaToCoverage: a2c, envMapIntensity: 1.35 });
   m.onBeforeCompile = s => {
     swayPatch(s, tall, sway, true);
-    s.fragmentShader = s.fragmentShader.replace('#include <map_fragment>', leafAlpha)
-      .replace('#include <alphatest_fragment>', 'float lcov = clamp((diffuseColor.a - alphaTest) / max(fwidth(diffuseColor.a), 1e-3) + .5, 0., 1.); if (lcov < .02) discard;')
+    s.fragmentShader = 'uniform float uMSAA;\n' + s.fragmentShader.replace('#include <map_fragment>', leafAlpha)
+      .replace('#include <alphatest_fragment>', 'float lcov = clamp((diffuseColor.a - alphaTest) / max(fwidth(diffuseColor.a), 1e-3) + .5, 0., 1.); lcov = mix(lcov, clamp(diffuseColor.a, 0., 1.), smoothstep(1.5, 3.5, lod)); if (lcov < mix(.5, .02, uMSAA)) discard;')
       .replace('#include <normal_fragment_begin>', 'float faceDirection = 1.; vec3 normal = normalize(vNormal); vec3 nonPerturbedNormal = normal;')
       .replace('#include <lights_physical_pars_fragment>', '#include <lights_physical_pars_fragment>' + LEAF_LIGHT)
       .replace('#include <opaque_fragment>', '#include <opaque_fragment>\n gl_FragColor.a = lcov;');
@@ -128,8 +131,8 @@ function barkMaterial(kind, tall, sway) {
 
 // ---------------------------------------------------------------- tree geometry
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
-function tube(pts, radii, seg, uvScale, colorAt) {
-  const pos = [], nor = [], uv = [], col = [], idx = [], t = V(), a = V(), b = V(), ref = V(1, 0, .001).normalize(); let v = 0;
+function tube(pts, radii, seg, uvScale, colorAt, extra) {
+  const mor = [], pos = [], nor = [], uv = [], col = [], idx = [], t = V(), a = V(), b = V(), ref = V(1, 0, .001).normalize(); let v = 0;
   for (let i = 0; i < pts.length; i++) {
     t.subVectors(pts[Math.min(pts.length - 1, i + 1)], pts[Math.max(0, i - 1)]).normalize();
     a.crossVectors(t, Math.abs(t.x) > .9 ? V(0, 0, 1) : ref).normalize(); b.crossVectors(t, a);
@@ -137,29 +140,29 @@ function tube(pts, radii, seg, uvScale, colorAt) {
     const c = colorAt(pts[i], i / (pts.length - 1));
     for (let j = 0; j <= seg; j++) {
       const an = j / seg * Math.PI * 2, cx = Math.cos(an), sx = Math.sin(an), nx = a.x * cx + b.x * sx, ny = a.y * cx + b.y * sx, nz = a.z * cx + b.z * sx;
-      pos.push(pts[i].x + nx * radii[i], pts[i].y + ny * radii[i], pts[i].z + nz * radii[i]); nor.push(nx, ny, nz); uv.push(j / seg * uvScale[0], v * uvScale[1]); col.push(...c);
+      pos.push(pts[i].x + nx * radii[i], pts[i].y + ny * radii[i], pts[i].z + nz * radii[i]); mor.push(pts[i].x, pts[i].y, pts[i].z, extra ? -1 : 0); nor.push(nx, ny, nz); uv.push(j / seg * uvScale[0], v * uvScale[1]); col.push(...c);
       if (i && j) { const o = i * (seg + 1) + j; idx.push(o - seg - 2, o - seg - 1, o - 1, o - 1, o - seg - 1, o); }
     }
   }
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
-  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); g.setIndex(idx); return g;
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); g.setAttribute('aMorph', new THREE.Float32BufferAttribute(mor, 4)); g.setIndex(idx); return g;
 }
 /** cards: [{p, dir, size, cell, ao}] hanging from p along dir; normals bend away from the crown's middle so it shades as one volume. */
-function cardGeometry(cards, center, rnd) {
-  const pos = [], nor = [], uv = [], col = [], fl = [], idx = [], side = V(), n = V(), p = V();
+function cardGeometry(cards, center, rnd) { // c.keep: growth of cards that survive in the simple model, or -1
+  const mor = [], pos = [], nor = [], uv = [], col = [], fl = [], idx = [], side = V(), n = V(), p = V();
   for (const c of cards) {
-    const d = c.dir.clone().normalize(); side.set(rnd() - .5, (rnd() - .5) * .5, rnd() - .5).cross(d).normalize();
+    const d = c.dir.clone().normalize(), q = c.rnd ||= Array.from({ length: 9 }, rnd); side.set(q[0] - .5, (q[1] - .5) * .5, q[2] - .5).cross(d).normalize();
     const face = V().crossVectors(side, d), o = pos.length / 3, u0 = (c.cell & 1) * .5, v0 = (c.cell >> 1) * .5;
     for (let j = 0; j < 3; j++) for (let i = 0; i < 2; i++) {
       p.copy(c.p).addScaledVector(d, c.size * j / 2).addScaledVector(side, (i - .5) * c.size).addScaledVector(face, (j === 1 ? .12 : 0) * c.size);
-      n.copy(p).sub(center); n.y *= .8; n.normalize().addScaledVector(face, (rnd() - .5) * .5).add(V(0, .25, 0)).normalize();
-      pos.push(p.x, p.y, p.z); nor.push(n.x, n.y, n.z); uv.push(u0 + .004 + i * .492, v0 + .004 + j * .246); col.push(c.ao, c.ao, c.ao); fl.push(.4 + j * .5);
+      n.copy(p).sub(center); n.y *= .8; n.normalize().addScaledVector(face, (q[3 + j * 2 + i] - .5) * .5).add(V(0, .25, 0)).normalize();
+      pos.push(p.x, p.y, p.z); mor.push(c.p.x, c.p.y, c.p.z, c.keep); nor.push(n.x, n.y, n.z); uv.push(u0 + .004 + i * .492, v0 + .004 + j * .246); col.push(c.ao, c.ao, c.ao); fl.push(.4 + j * .5);
     }
     idx.push(o, o + 1, o + 2, o + 2, o + 1, o + 3, o + 2, o + 3, o + 4, o + 4, o + 3, o + 5);
   }
   const g = new THREE.BufferGeometry();
-  for (const [k, a, s] of [['position', pos, 3], ['normal', nor, 3], ['uv', uv, 2], ['color', col, 3], ['aFlut', fl, 1]]) g.setAttribute(k, new THREE.Float32BufferAttribute(a, s));
+  for (const [k, a, s] of [['position', pos, 3], ['normal', nor, 3], ['uv', uv, 2], ['color', col, 3], ['aFlut', fl, 1], ['aMorph', mor, 4]]) g.setAttribute(k, new THREE.Float32BufferAttribute(a, s));
   g.setIndex(idx); return g;
 }
 
@@ -175,14 +178,14 @@ function growTree(kind, seed) {
   const tint = kind === 'birch' ? (p, t) => { const k = p.y < 1 ? lerp(.28, 1, clamp(p.y / 1, 0, 1)) : 1; const q = t > .75 ? .7 : 1; return [k * q, k * q, k * q]; }
     : kind === 'pine' ? p => { const k = clamp((p.y - 3) / 5, 0, 1); return [lerp(1, 2.6, k), lerp(.95, 1.35, k), lerp(.9, .75, k)]; } : () => [.85, .85, .82]; // Scots pine: orange upper trunk
   const mk = (n, seg) => { const ps = [], rs = []; for (let i = 0; i <= n; i++) { const t = i / n; ps.push(spine(t)); rs.push(S.r * (1.02 - t) * (1 + .9 * Math.exp(-t * 34))); } return tube(ps, rs, seg, S.uv, tint); };
-  bark.push(mk(12, 9)); bones.push(mk(5, 5));
+  bark.push(mk(12, 8)); bones.push(bark[0]);
   const center = spine((S.from + 1) / 2 + .02), golden = 2.39996;
   const add = (b) => { near.push(b); };
   for (let i = 0; i < S.n; i++) {
     const h = Math.pow((i + r() * .7) / S.n, kind === 'spruce' ? 1.15 : .95), t = lerp(S.from, .985, h), L = S.len(h) * (.75 + r() * .45), az = i * golden + r() * .7, o = spine(t);
     const dir = V(Math.cos(az), S.up + (r() - .5) * .3 + (kind === 'birch' ? h * .7 : h * .4), Math.sin(az)).normalize(), ps = [], rs = [], br = S.r * (1 - t) * .5 + .012;
     for (let j = 0; j <= 4; j++) { const q = j / 4; ps.push(o.clone().addScaledVector(dir, L * q).add(V((r() - .5) * .12 * q, -S.droop * L * .32 * q * q, (r() - .5) * .12 * q))); rs.push(br * (1.05 - q)); }
-    const bt = tube(ps, rs, 4, [.5, S.uv[1]], () => kind === 'birch' ? [.32, .27, .24] : kind === 'pine' ? [1.7, 1.05, .7] : [.7, .65, .6]); bark.push(bt); if (i % 3 === 0) bones.push(bt);
+    const bt = tube(ps, rs, 4, [.5, S.uv[1]], () => kind === 'birch' ? [.32, .27, .24] : kind === 'pine' ? [1.7, 1.05, .7] : [.7, .65, .6], i % 3 !== 0); bark.push(bt); if (i % 3 === 0) bones.push(bt);
     const per = Math.max(2, Math.round(S.per * clamp(L / 2, .5, 1.3)));
     for (let k = 0; k < per; k++) {
       const q = lerp(kind === 'spruce' ? .12 : .25, 1, (k + r() * .6) / per), f = q * 4, a = Math.min(3, f | 0), p = ps[a].clone().lerp(ps[a + 1], f - a);
@@ -191,15 +194,15 @@ function growTree(kind, seed) {
       add({ p: p.add(V((r() - .5) * .3, (r() - .5) * .25, (r() - .5) * .3)), dir: out, size: S.card * (.75 + r() * .5), cell: S.cell, ao: lerp(.42, 1.05, clamp(rad * .8 + h * .3, 0, 1)) });
     }
   }
-  if (S.stubs) for (let i = 0; i < S.stubs; i++) { const t = .2 + r() * .35, o = spine(t), az = r() * 6.28, l = .3 + r() * .7; bark.push(tube([o, o.clone().add(V(Math.cos(az) * l, .05, Math.sin(az) * l))], [.03, .008], 4, [.5, .4], () => [.8, .7, .65])); }
-  near.forEach((c, i) => { if (i % 3 === 0) far.push({ ...c, size: c.size * 1.5 }); });
+  if (S.stubs) for (let i = 0; i < S.stubs; i++) { const t = .2 + r() * .35, o = spine(t), az = r() * 6.28, l = .3 + r() * .7; bark.push(tube([o, o.clone().add(V(Math.cos(az) * l, .05, Math.sin(az) * l))], [.03, .008], 4, [.5, .4], () => [.8, .7, .65], true)); }
+  near.forEach((c, i) => { c.keep = i % 3 ? -1 : .5; if (i % 3 === 0) far.push(c); });
   return { S, center, bark: mergeGeometries(bark), bones: mergeGeometries(bones), near: cardGeometry(near, center, r), far: cardGeometry(far, center, r) };
 }
 function growBush(seed) {
   const r = mulberry32(seed * 31 + 5), near = [], far = [];
   for (let i = 0; i < 80; i++) {
     const a = r() * 6.28, y = r(), q = Math.sqrt(1 - y * y) * (.55 + r() * .3), p = V(Math.cos(a) * q * .75, y * .65, Math.sin(a) * q * .75), c = { p, dir: V(Math.cos(a), .5 + y, Math.sin(a)), size: .55 + r() * .3, cell: 1, ao: lerp(.4, .95, y) };
-    near.push(c); if (i % 4 === 0) far.push({ ...c, size: c.size * 1.7 });
+    c.keep = i % 4 ? -1 : .7; near.push(c); if (i % 4 === 0) far.push(c);
   }
   const c = V(0, -.1, 0); return { S: { tall: 2, sway: .06 }, center: c, near: cardGeometry(near, c, r), far: cardGeometry(far, c, r) };
 }
@@ -240,7 +243,7 @@ export class PlantField {
       for (const t of g.list) {
         const x = t.x - cam.x, z = t.z - cam.z, d = Math.hypot(x, z), f = x * dx + z * dz;
         if (d > 55 && f < d * .35) continue;            // behind us and too far away to throw a shadow into view
-        const l = d < near ? 0 : d < 95 ? 1 : 2, k = n[l]++;
+        const l = d < near ? 0 : d < 112 ? 1 : 2, k = n[l]++;
         for (const m of g.lod[l]) { m.setMatrixAt(k, t.m); if (m.material === g.src.leaf) m.setColorAt(k, t.tint); else m.setColorAt(k, WHITE); }
       }
       g.lod.forEach((ms, l) => { for (const m of ms) { m.count = n[l]; m.visible = n[l] > 0; m.instanceMatrix.needsUpdate = true; m.instanceColor.needsUpdate = true; } });
@@ -255,21 +258,22 @@ vec3 grassTint(vec2 p){ float a = fbm(p * .045), b = vn(p * .31 + 4.); vec3 c = 
   return mix(c, vec3(.27, .235, .085), smoothstep(.6, .95, b * .6 + a * .55)) * (.85 + .3 * b); }
 `;
 function grassMaterial(flower) {
-  const m = new THREE.MeshStandardMaterial({ roughness: .7, side: THREE.DoubleSide, envMapIntensity: .9 });
+  const m = new THREE.MeshStandardMaterial({ roughness: .7, side: THREE.DoubleSide, envMapIntensity: .9, alphaToCoverage: true });
   m.onBeforeCompile = s => {
     Object.assign(s.uniforms, U);
-    s.vertexShader = 'attribute vec4 iPos; attribute vec3 iAux; attribute float aT; uniform float uGrassFar; varying vec3 vCol;\n' + WIND + NOISE + GRASS_TINT + s.vertexShader
+    s.vertexShader = 'attribute vec4 iPos; attribute vec3 iAux; attribute float aT; uniform float uGrassFar; varying vec3 vCol; varying float vFade;\n' + WIND + NOISE + GRASS_TINT + s.vertexShader
       .replace('#include <beginnormal_vertex>', 'float gc = cos(iPos.w), gs = sin(iPos.w); vec3 objectNormal = normalize(vec3(normal.x * gc + normal.z * gs, normal.y + 1.6, normal.z * gc - normal.x * gs));')
       .replace('#include <begin_vertex>', `
-        float gd = distance(iPos.xyz, cameraPosition), gk = 1. - smoothstep(uGrassFar * .45, uGrassFar, gd + iAux.y * uGrassFar * .35);
-        float wide = 1. + gd * .035;
-        vec3 q = position * vec3(iAux.x * wide, iAux.x * gk, iAux.x * wide);
+        float gd = distance(iPos.xz, cameraPosition.xz), reach = uGrassFar * (1. - .6 * iAux.y); vFade = 1. - smoothstep(reach - 5., reach, gd); // each tuft fades in at its own distance, at full size
+        float wide = ${flower ? '1.' : 'clamp(gd * .045, 1., 2.4)'}; // past 22 m blades keep their width on screen, so they don't sparkle
+        vec3 q = position * vec3(iAux.x * wide, iAux.x, iAux.x * wide);
         vec3 transformed = vec3(q.x * gc + q.z * gs, q.y, q.z * gc - q.x * gs);
         transformed.xz += (windAt(iPos.xz) * .07 + .035 * vec2(sin(uTime * 3.1 + iPos.x * 2.3), cos(uTime * 2.7 + iPos.z * 2.1))) * aT * aT * iAux.x * 2.2;
         transformed += iPos.xyz;
-        ${flower ? 'vec3 petal = iAux.z < .33 ? vec3(.85, .55, .02) : iAux.z < .75 ? vec3(.82, .82, .78) : vec3(.2, .25, .75); vCol = mix(vec3(.07, .13, .03), petal, step(1.5, aT)); if (gk < .05) transformed = iPos.xyz;'
-    : 'vCol = grassTint(iPos.xz) * mix(.38, 1.35, aT) * (.8 + .4 * iAux.y); vCol = mix(vCol, vec3(.33, .27, .11) * aT, step(.93, iAux.z) * .8);'}`);
-    s.fragmentShader = 'varying vec3 vCol;\n' + s.fragmentShader.replace('#include <map_fragment>', 'diffuseColor.rgb = vCol;')
+        ${flower ? 'vec3 petal = iAux.z < .33 ? vec3(.85, .55, .02) : iAux.z < .75 ? vec3(.82, .82, .78) : vec3(.2, .25, .75); vCol = mix(vec3(.07, .13, .03), petal, step(1.5, aT));'
+    : 'vCol = grassTint(iPos.xz) * mix(.38, 1.35, aT) * (.8 + .4 * fract(iAux.y * 7.)); vCol = mix(vCol, vec3(.33, .27, .11) * aT, step(.93, iAux.z) * .8);'}`);
+    s.fragmentShader = 'varying vec3 vCol; varying float vFade; uniform float uMSAA;\n' + s.fragmentShader.replace('#include <map_fragment>', 'if (vFade < mix(.5, .02, uMSAA)) discard; diffuseColor.rgb = vCol;')
+      .replace('#include <opaque_fragment>', '#include <opaque_fragment>\n gl_FragColor.a = vFade;')
       .replace('#include <normal_fragment_begin>', 'float faceDirection = 1.; vec3 normal = normalize(vNormal); vec3 nonPerturbedNormal = normal;')
       .replace('#include <lights_physical_pars_fragment>', '#include <lights_physical_pars_fragment>' + LEAF_LIGHT);
   };
@@ -304,15 +308,24 @@ export class GrassField {
         g.setAttribute('position', P); g.setAttribute('normal', N); g.setAttribute('aT', T); g.setIndex(idx);
         g.setAttribute('iPos', new THREE.InterleavedBufferAttribute(ib, 4, 0)); g.setAttribute('iAux', new THREE.InterleavedBufferAttribute(ib, 3, 4));
         g.boundingSphere = new THREE.Sphere(V(c.cx, c.cy, c.cz), c.r);
-        const m = new THREE.Mesh(g, mat); m.receiveShadow = true; m.userData = { c, full: a.length / 7 }; scene.add(m); this.meshes.push(m);
+        const m = new THREE.Mesh(g, mat); m.receiveShadow = true; m.userData = { c, all: a, ib }; m.geometry.instanceCount = 0; scene.add(m); this.meshes.push(m);
       }
+    }
+  }
+  /** Keeps a share of the tufts (they are stored in random order), sorted so the ones that reach furthest come first. */
+  setDensity(k) {
+    if (this.density === k) return; this.density = k;
+    for (const m of this.meshes) {
+      const { all, ib } = m.userData, n = Math.ceil(all.length / 7 * k), order = Array.from({ length: n }, (_, i) => i).sort((a, b) => all[a * 7 + 5] - all[b * 7 + 5]), out = new Float32Array(all.length), rand = m.userData.rand = new Float32Array(n);
+      order.forEach((o, i) => { out.set(all.subarray(o * 7, o * 7 + 7), i * 7); rand[i] = all[o * 7 + 5]; }); ib.array = out; ib.needsUpdate = true;
     }
   }
   update(cam, q) {
     for (const m of this.meshes) {
       const c = m.userData.c, d = Math.hypot(c.cx - cam.x, c.cz - cam.z);
-      m.visible = d < q.grassFar + c.r;
-      m.geometry.instanceCount = Math.ceil(m.userData.full * q.grass * (d > q.grassFar * .75 ? .55 : 1)); // instances are stored in random order
+      // draw every tuft that could be visible from here, and no others: nothing appears or vanishes abruptly
+      const limit = (1 - (d - c.r) / q.grassFar) / .6, rand = m.userData.rand; let lo = 0, hi = rand.length; while (lo < hi) { const mid = (lo + hi) >> 1; if (rand[mid] < limit) lo = mid + 1; else hi = mid; }
+      m.visible = lo > 0; m.geometry.instanceCount = lo;
     }
   }
 }

@@ -375,6 +375,7 @@ function startRace() {
   setTimeout(() => { try { beginRace(); } finally { starting = false; $('#loading').classList.add('done'); } }, 60);
 }
 function beginRace() {
+  quality.settle();
   const hill = HILLS.find(h => h.id === cfg.hill) || HILLS[0];
   if (world) clearRacers();
   world = getWorld(hill);
