@@ -62,7 +62,9 @@ const ease = (rings, k = 3) => { const c = rings.map(r => [r[0], r[1], r[2], r[3
 const SHIN = .40, THIGH = .40, UARM = .235, FARM = .235;
 const SKIN = ['#e8b48f', '#dfa780', '#f0c3a2'], HAIR = ['#6b4423', '#c69a55', '#2e2018', '#a8763a', '#d9b36c', '#8a3d1c'];
 
-function headGeometry(skin, hair, braids) {
+/** Hairstyles of the modelled kids. */
+export const CUTS = { crew: 'Short', curls: 'Curls', bowl: 'Bowl cut', bob: 'Bob', long: 'Long', tail: 'Ponytail', braid: 'Braids' };
+function headGeometry(skin, hair, cut, girl) {
   const g = new THREE.SphereGeometry(.1, 36, 28), p = g.attributes.position;
   for (let i = 0; i < p.count; i++) {
     let x = p.getX(i), y = p.getY(i), z = p.getZ(i); const f = clamp(z / .1, 0, 1), low = clamp(-y / .1, 0, 1), b = (cx, cy, sx, sy, a) => a * Math.exp(-(((x - cx) / sx) ** 2) - (((y - cy) / sy) ** 2)) * (z > 0 ? 1 : 0);
@@ -84,7 +86,13 @@ function headGeometry(skin, hair, braids) {
   const h = new THREE.SphereGeometry(.108, 40, 26), hp = h.attributes.position, r = mulberry32(4);
   for (let i = 0; i < hp.count; i++) { const x = hp.getX(i), y = hp.getY(i), z = hp.getZ(i), an = Math.atan2(x, z), line = .045 + .02 * Math.sin(an * 7) * Math.max(0, z / .1), face = z > .0 ? clamp((line - y) / .02, 0, 1) * clamp((z - .005) / .03, 0, 1) : clamp(((z > -.035 ? -.012 : -.055) - y) / .02, 0, 1), s = lerp(1 + .035 * Math.sin(an * 23 + y * 40) * r(), .82, face); hp.setXYZ(i, x * .93 * s, y * 1.13 * s + .004, z * 1.02 * s - .004); }
   h.computeVertexNormals(); parts.push(paint(h, hair));
-  if (braids) for (const s of [-1, 1]) for (let i = 0; i < 6; i++) parts.push(paint(T4(new THREE.SphereGeometry(.019 - i * .0014, 10, 8), s * (.085 + i * .006), -.05 - i * .024, -.045 + i * .004), i === 5 ? '#c8102e' : hair));
+  if (girl) for (const s of [-1, 1]) parts.push(paint(T4(new THREE.CapsuleGeometry(.0016, .026, 3, 6), s * .036, .0185, .0905, 0, s * .35, Math.PI / 2 - s * .1), '#2a1c14')); // lashes
+  const lock = (x, y, z, rx, ry, rz) => parts.push(paint(T4(new THREE.SphereGeometry(1, 12, 10), x, y, z, 0, 0, 0, V(rx, ry, rz)), hair));
+  if (cut === 'curls') { const q = mulberry32(9); for (let i = 0; i < 90; i++) { const u = (i + .5) / 90 * 1.15, t = i * 2.4, e = Math.sqrt(Math.max(0, 1 - (1 - u) ** 2)), x = Math.sin(t) * e, y = 1 - u, z = Math.cos(t) * e; if (z > .2 && y < .5) continue; lock(x * .104, y * .122 + .006, z * .108 - .008, .021 + q() * .006, .019 + q() * .006, .021 + q() * .006); } }
+  if (cut === 'bowl') for (let i = 0; i < 28; i++) { const t = i / 28 * 6.283, z = Math.cos(t); lock(Math.sin(t) * .096, z > .3 ? .048 : .012, z * .101 - .003, .017, z > .3 ? .024 : .042, .017); }
+  if (cut === 'bob' || cut === 'long') for (let i = 0; i < 19; i++) { const t = .95 + i / 18 * 4.383, z = Math.cos(t), low = cut === 'long' ? .125 - .025 * z : .072; lock(Math.sin(t) * .1, .03 - low * .75, z * .092 - .016, .02, low, .022); }
+  if (cut === 'tail') { lock(0, .035, -.118, .024, .022, .024); for (let i = 0; i < 7; i++) lock(0, .02 - i * .026, -.138 - Math.sin(i * .5) * .012, .026 - i * .0024, .026, .024 - i * .002); }
+  if (cut === 'braid') for (const s of [-1, 1]) for (let i = 0; i < 6; i++) parts.push(paint(T4(new THREE.SphereGeometry(.019 - i * .0014, 10, 8), s * (.085 + i * .006), -.05 - i * .024, -.045 + i * .004), i === 5 ? '#c8102e' : hair));
   parts.push(paint(T4(new THREE.CylinderGeometry(.043, .05, .09, 16), 0, -.125, -.012), skin));
   return merge(parts);
 }
@@ -159,12 +167,13 @@ const plaidBody = (a, b, px) => canvasTex(px, px / 2, (g, w, h) => {
 
 /** look: {a, b, num, hat, seed, girl, driver, top, knit}. Origin at the hips; `pose` places hands and feet in the kid's own space. */
 export function makeKid(look) {
-  const m = materials(), rnd = mulberry32((look.seed || 1) * 331), skin = SKIN[rnd() * 3 | 0], hair = look.hair || HAIR[rnd() * HAIR.length | 0], own = [];
+  const m = materials(), rnd = mulberry32((look.seed || 1) * 331), skin = SKIN[rnd() * 3 | 0], hair = look.hair || HAIR[rnd() * HAIR.length | 0], cut = CUTS[look.cut] ? look.cut : look.girl ? 'braid' : 'crew', own = [];
   const mine = x => (own.push(x), x), root = new THREE.Group(), torso = new THREE.Group(), head = new THREE.Group();
   root.add(torso); head.position.set(0, .505, -.005); torso.add(head);
   const knit = { normalMap: tiled(tex.hessian_230.nor, 5, 5), normalScale: new THREE.Vector2(.35, .35), roughness: .95 };
   const shirt = mine(new THREE.MeshStandardMaterial({ map: shirtTexture(look.a, look.b, look.num), ...knit })), sleeve = mine(new THREE.MeshStandardMaterial({ color: look.a, ...knit }));
   const trim = mine(new THREE.MeshPhysicalMaterial({ color: look.b, roughness: .38, clearcoat: .6, clearcoatRoughness: .25 }));
+  let body = shirt, arm = sleeve, cuff = null;
   if (look.driver) {
     shirt.side = THREE.DoubleSide;
     // fabrics; people beside the road share theirs
@@ -174,9 +183,13 @@ export function makeKid(look) {
     const d = makeDriver(look, { shirt, denim: m.jeans[look.driver === true ? 0 : (look.seed || 0) % 4], ...wear }, (h, size) => { h.scale.setScalar(1.04 * size); if (look.glasses) glasses(h, m); headgear(look, h, { m, mine, knit, sleeve, trim }); });
     if (d) return { ...d, dispose() { d.dispose(); for (const x of own) { x.map?.dispose(); x.normalMap?.dispose(); x.dispose(); } } };
   }
-  mesh(once('torso', () => loft(ease([[-.05, .0005, .0005], [-.045, .10, .08], [.02, .125, .092], [.12, .118, .083, .006], [.22, .135, .09, .008], [.30, .148, .086, .002], [.345, .125, .07, -.004], [.375, .068, .054, -.006], [.392, .05, .046, -.006], [.388, .001, .001, -.006]]), 28)), shirt, 0, 0, 0, torso);
+  if (look.top === 'knit' || look.top === 'flannel') { // the same cloth on the modelled kid
+    const kn = look.knit || 'star', check = () => { const t = plaidTile(look.a, look.b); t.repeat.set(2, 1.5); return t; }, cloth = map => mine(new THREE.MeshStandardMaterial({ map, ...knit }));
+    body = cloth(look.top === 'knit' ? knitBody(look.a, look.b, kn, 1024) : plaidBody(look.a, look.b, 1024)); arm = cuff = cloth(look.top === 'knit' ? knitTile(look.a) : check());
+  }
+  mesh(once('torso', () => loft(ease([[-.05, .0005, .0005], [-.045, .10, .08], [.02, .125, .092], [.12, .118, .083, .006], [.22, .135, .09, .008], [.30, .148, .086, .002], [.345, .125, .07, -.004], [.375, .068, .054, -.006], [.392, .05, .046, -.006], [.388, .001, .001, -.006]]), 28)), body, 0, 0, 0, torso);
   mesh(once('pelvis', () => loft(ease([[-.085, .0005, .0005], [-.08, .1, .085], [-.02, .132, .1], [.035, .126, .094], [.045, .12, .088], [.046, .001, .001]]), 24)), m.denim, 0, 0, 0, root);
-  mesh(once(`head${skin}${hair}${!!look.girl}`, () => headGeometry(skin, hair, look.girl)), m.organic, 0, 0, 0, head);
+  mesh(once(`head${skin}${hair}${cut}${!!look.girl}`, () => headGeometry(skin, hair, cut, look.girl)), m.organic, 0, 0, 0, head);
   headgear(look, head, { m, mine, knit, sleeve, trim });
   // limbs, each bone modelled along -Y from its joint
   const upper = once('uarm', () => loft(ease([[.03, .0005, .0005], [.025, .036, .036], [-.02, .05, .05], [-.09, .047, .047], [-.15, .052, .052], [-.152, .036, .036], [-.14, .002, .002]]), 16));
@@ -193,9 +206,10 @@ export function makeKid(look) {
       const s = new THREE.SphereGeometry(.05, 22, 14), p = s.attributes.position; for (let i = 0; i < p.count; i++) { const z = p.getZ(i), y = p.getY(i); p.setXYZ(i, p.getX(i) * (.82 + z * 1.6), Math.max(y, -.022) * (z > 0 ? .85 : 1.15), z * 2.15); } s.computeVertexNormals();
       return [paint(T4(s, 0, -.385, .042), shoe), paint(T4(new THREE.CylinderGeometry(.046, .047, .018, 24), 0, -.411, .046, 0, 0, 0, V(.95, 1, 2.3)), '#e9e5da'), paint(T4(new THREE.SphereGeometry(.036, 14, 10), 0, -.39, .118, 0, 0, 0, V(1.12, .62, .95)), '#e9e5da'), ...[0, 1, 2].map(i => paint(T4(new THREE.CapsuleGeometry(.0035, .035, 2, 5), 0, -.349 - i * .008, .045 + i * .022, 0, 0, Math.PI / 2), '#f4f2ec'))];
     })()]));
+  const wrap = cuff && once('longsleeve', () => loft(ease([[.03, .0005, .0005], [.026, .037, .037], [-.05, .038, .037], [-.17, .032, .03], [-.195, .034, .031], [-.197, .024, .022]]), 16));
   const bone = (parent, parts) => { const g = new THREE.Group(); g.name = parts[0][0] === thigh || parts[0][0] === shin ? 'leg' : 'arm'; parent.add(g); for (const [geo, mat] of parts) mesh(geo, mat, 0, 0, 0, g); return g; };
   const limbs = {
-    aL: [bone(root, [[upper, sleeve], [elbow, m.organic]]), bone(root, [[fore, m.organic]])], aR: [bone(root, [[upper, sleeve], [elbow, m.organic]]), bone(root, [[fore, m.organic]])],
+    aL: [bone(root, [[upper, arm], cuff ? [once('elbowsleeve', () => loft(ease([[-.11, .0005, .0005], [-.12, .042, .042], [-.2, .039, .039], [-UARM, .037, .037], [-UARM - .028, .0005, .0005]]), 14)), cuff] : [elbow, m.organic]]), bone(root, [[fore, m.organic], ...(cuff ? [[wrap, cuff]] : [])])], aR: [bone(root, [[upper, arm], cuff ? [once('elbowsleeve', () => loft(ease([[-.11, .0005, .0005], [-.12, .042, .042], [-.2, .039, .039], [-UARM, .037, .037], [-UARM - .028, .0005, .0005]]), 14)), cuff] : [elbow, m.organic]]), bone(root, [[fore, m.organic], ...(cuff ? [[wrap, cuff]] : [])])],
     lL: [bone(root, [[thigh, m.denim], [knee, m.organic]]), bone(root, [[shin, m.organic]])], lR: [bone(root, [[thigh, m.denim], [knee, m.organic]]), bone(root, [[shin, m.organic]])],
   };
   const d = V(), j = V(), pv = V(), y = V(), x = V(), z = V(), mt = new THREE.Matrix4(), sh = V(), end = V();
@@ -344,7 +358,7 @@ export function makeKart(c) {
   // soft contact shadow
   const blob = new THREE.Mesh(once('blobG', () => new THREE.PlaneGeometry(1.15, 1)), once('blobM', () => new THREE.MeshBasicMaterial({ map: blobTex(), transparent: true, depthWrite: false, opacity: .75, polygonOffset: true, polygonOffsetFactor: -6, polygonOffsetUnits: -6 }))); blob.rotation.x = -Math.PI / 2; blob.scale.y = len * 1.2; blob.position.set(0, .012, 0); blob.renderOrder = 2; group.add(blob);
 
-  const kid = makeKid(c); kid.group.position.set(0, deckY + (sits ? (.098 + SEAT.y) * thick : .098), seatZ + (sits ? (.165 + SEAT.z) * thick - .165 + (c.top ? .012 : 0) : 0)); group.add(kid.group);
+  const kid = makeKid(c); kid.group.position.set(0, deckY + (sits ? (.098 + SEAT.y) * thick : .098), seatZ + (sits ? (.165 + SEAT.z) * thick - .165 + (c.top && c.top !== 'tee' ? .012 : 0) : 0)); group.add(kid.group);
   const hy = kid.group.position.y, ropes = [0, 1].map(() => mesh(ropeGeometry(), m.rope, 0, 0, 0, group)); ropes.forEach(q => { q.name = 'rope'; q.frustumCulled = false; own.push(q.geometry); });
   const knot = once('knot', () => new THREE.SphereGeometry(.0135, 10, 8).scale(1, .85, 1)), ends = ropes.map(() => mesh(knot, m.rope, 0, 0, 0, group)); // the tails end in a knot
   for (const x of [-KNOT.x, KNOT.x]) { mesh(knot, m.rope, x, KNOT.y, KNOT.z, front); for (const d of [-.006, .006]) mesh(once('lash', () => new THREE.TorusGeometry(.038, .0065, 6, 20).rotateY(Math.PI / 2).scale(1, .85, 1.12)), m.rope, x + d, .014, 0, front); }

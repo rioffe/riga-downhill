@@ -1,5 +1,7 @@
 // Turns a Humanoit "Game-ready GLB" (tens of MB) into the small assets/kid.glb the game loads.
 //   node tools/shrink-character.mjs <export.glb> <out.glb> <folder with node_modules/{three,meshoptimizer}> [lite] [size=1] [girth=1] [head=1] [scalp=#rrggbb] [tops=tee,knit,flannel wardrobe=<folder>]
+// `hair=none` leaves the hair out and `only=hair` writes just that, grey, for the game to colour and swap. `face=<other.glb>:0.5`
+// blends towards another export of the same body for a new face.
 // `tops` are the shirts to include; the game shows one. The T-shirt is the export's own. The others come from exports of the same
 // body in the wardrobe folder: knit.glb wears the Slouch knit. A flannel is that shape in plaid, with a collar.
 // The clothes are fitted to one body, so everybody wears that one; size, girth (torso and limbs) and head reshape it here.
@@ -34,7 +36,13 @@ const joints = J.skins[0].joints, bone = joints.map(i => J.nodes[i].name.replace
 { let worst = 0; for (const s of J.skins) { if (s.joints.join() !== joints.join()) throw Error('skins differ'); const ib = read(s.inverseBindMatrices); s.joints.forEach((q, i) => { const m = world[q].clone().multiply(M4().fromArray(ib, i * 16)).elements; for (let k = 0; k < 16; k++) worst = Math.max(worst, Math.abs(m[k] - (k % 5 ? 0 : 1))); }); } console.log('rest pose vs bind pose, largest difference', worst.toFixed(5)); if (worst > .01) throw Error('The export is posed; expected a neutral pose.'); }
 
 /** One primitive as plain arrays, everything skinned to the shared skeleton. */
+const mix = opts.find(o => o.startsWith('face='))?.slice(5).split(':'), onlyHair = opts.includes('only=hair');
 function part(meshName, matName) {
+  const out = part_(meshName, matName); if (!mix || !/body|eye|brow|lashes/i.test(meshName)) return out;
+  const keep = [J, bin]; open(mix[0]); const other = part_(meshName, matName); [J, bin] = keep;
+  out.forEach((g, i) => { const o = other[i]; if (o?.pos.length !== g.pos.length) throw Error(`${meshName} differs between the two exports`); for (const k of ['pos', 'nor']) for (let q = 0; q < g[k].length; q++) g[k][q] += (o[k][q] - g[k][q]) * +mix[1]; }); return out;
+}
+function part_(meshName, matName) {
   const node = J.nodes.find(n => n.name === meshName && n.mesh != null), out = [], ni = J.nodes.indexOf(node);
   for (const p of J.meshes[node.mesh].primitives) {
     const mat = J.materials[p.material]; if (matName && mat.name !== matName) continue;
@@ -160,6 +168,12 @@ const parts = {
 for (const g of [parts.jeans]) for (let i = 0; i < g.uv.length; i += 2) { const k = i / 2 * 3; g.uv[i] = (Math.atan2(g.pos[k] - Math.sign(g.pos[k]) * .09, g.pos[k + 2]) / Math.PI) * .5; g.uv[i + 1] = g.pos[k + 1]; }
 
 // ---- scalp=#rrggbb: colour the skin under short hair, so gaps between the strands don't look bald
+if (onlyHair) for (const k of Object.keys(parts)) if (k !== 'hair') delete parts[k];
+if (onlyHair) { // the export's own hair colour sits in the vertices: keep just its light and dark, averaging a half
+  const g = parts.hair, n = g.pos.length / 3, l = new Float32Array(n); let sum = 0; for (let i = 0; i < n; i++) { const [r, y, b] = [0, 1, 2].map(k => g.col[i * g.colN + k]); sum += l[i] = .2126 * r + .7152 * y + .0722 * b; }
+  g.col = new Float32Array(n * 3); g.colN = 3; for (let i = 0; i < n; i++) g.col.fill(Math.min(1, l[i] / (sum / n) * .5), i * 3, i * 3 + 3);
+}
+if (opts.includes('hair=none')) delete parts.hair;
 const scalp = opts.find(o => o.startsWith('scalp='))?.slice(6);
 if (scalp) {
   const g = parts.skin, h = parts.hair, C = .009, cell = new Map(), key = (x, y, z) => `${Math.floor(x / C)},${Math.floor(y / C)},${Math.floor(z / C)}`, tint = new THREE.Color(scalp), under = [tint.r / .62, tint.g / .4, tint.b / .3]; // relative to the skin
@@ -186,17 +200,28 @@ let size = 0; const view = (data, extra = {}) => { const b = Buffer.from(data.bu
 const acc = (data, type, componentType, count, extra = {}, vx) => { G.accessors.push({ bufferView: view(data, vx), componentType, count, type, ...extra }); return G.accessors.length - 1; };
 const tmp = mkdtempSync(join(tmpdir(), 'kid-'));
 const image = (idx, vf, ext, args = []) => { const im = J.images[J.textures[idx].source], bv = J.bufferViews[im.bufferView], a = join(tmp, 'in.png'), o = join(tmp, 'out.' + ext); const png = bin.subarray(bv.byteOffset || 0, (bv.byteOffset || 0) + bv.byteLength); writeFileSync(a, png.subarray(0, png.lastIndexOf('IEND') + 8)); execFileSync('ffmpeg', ['-v', 'error', '-y', '-i', a, '-frames:v', '1', '-vf', vf, ...args, o]); const data = readFileSync(o); G.images.push({ mimeType: ext === 'jpg' ? 'image/jpeg' : 'image/png', bufferView: view(new Uint8Array(data)) }); G.textures.push({ source: G.images.length - 1, sampler: 0 }); console.log('  texture', ext, (data.length / 1024 | 0) + ' KB'); return { index: G.textures.length - 1 }; };
+/** The hair texture in grey, with its average brightness noted so the game can dye it any colour. */
+let grey = 0;
+const greyHair = idx => {
+  const im = J.images[J.textures[idx].source], bv = J.bufferViews[im.bufferView], N = 512, png = bin.subarray(bv.byteOffset || 0, (bv.byteOffset || 0) + bv.byteLength), a = join(tmp, 'h.png'), raw = join(tmp, 'h.raw'), o = join(tmp, 'o.png'); writeFileSync(a, png.subarray(0, png.lastIndexOf('IEND') + 8));
+  execFileSync('ffmpeg', ['-v', 'error', '-y', '-i', a, '-frames:v', '1', '-vf', `scale=${N}:${N}`, '-f', 'rawvideo', '-pix_fmt', 'rgba', raw]); const d = readFileSync(raw), c = new THREE.Color(); let sum = 0, n = 0;
+  const lum = new Float32Array(N * N); for (let i = 0; i < N * N; i++) { c.setRGB(d[i * 4] / 255, d[i * 4 + 1] / 255, d[i * 4 + 2] / 255, THREE.SRGBColorSpace); lum[i] = .2126 * c.r + .7152 * c.g + .0722 * c.b; }
+  const h = parts.hair, w = t => Math.min(N - 1, Math.floor((t - Math.floor(t)) * N)); // average only what the strands use
+  for (let t = 0; t < h.idx.length; t += 3) for (const [a, b, c] of [[.34, .33, .33], [.6, .2, .2], [.2, .6, .2], [.2, .2, .6]]) { const [i, j, k] = [0, 1, 2].map(q => h.idx[t + q] * 2), p = w(h.uv[i + 1] * a + h.uv[j + 1] * b + h.uv[k + 1] * c) * N + w(h.uv[i] * a + h.uv[j] * b + h.uv[k] * c); if (d[p * 4 + 3] > 60) { sum += lum[p]; n++; } }
+  grey = .3; const k = grey / (sum / n); for (let i = 0; i < N * N; i++) { const v = Math.min(1, lum[i] * k), q = Math.round(255 * (v <= .0031308 ? v * 12.92 : 1.055 * v ** (1 / 2.4) - .055)); d[i * 4] = d[i * 4 + 1] = d[i * 4 + 2] = q; }
+  writeFileSync(raw, d); execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'rawvideo', '-pix_fmt', 'rgba', '-s', `${N}x${N}`, '-i', raw, '-frames:v', '1', o]); G.images.push({ mimeType: 'image/png', bufferView: view(new Uint8Array(readFileSync(o))) }); G.textures.push({ source: G.images.length - 1, sampler: 0 }); return { index: G.textures.length - 1 };
+};
 const jpg = ['-q:v', '3', '-pix_fmt', 'yuvj444p'], M = J.materials, find = n => M.find(m => m.name === n), base = m => m.pbrMetallicRoughness.baseColorTexture.index;
 const mats = {
-  skin: { pbrMetallicRoughness: { baseColorTexture: image(base(find('Character surface')), few('scale=2048:1024', 'scale=512:256'), 'jpg', jpg), metallicFactor: 0, roughnessFactor: .62 }, normalTexture: image(find('Character surface').normalTexture.index, few('scale=1024:512', 'scale=256:128'), 'jpg', jpg) },
-  eyes: { pbrMetallicRoughness: { baseColorTexture: image(base(find('Cornea and iris')), 'scale=256:256', 'jpg', jpg), metallicFactor: 0, roughnessFactor: .2 } },
-  hair: { pbrMetallicRoughness: { baseColorTexture: image(base(find('Fitted cards')), few('scale=512:512', 'scale=256:256'), 'png'), metallicFactor: 0, roughnessFactor: .7 }, alphaMode: 'MASK', alphaCutoff: .24, doubleSided: true },
+  ...(parts.skin && { skin: { pbrMetallicRoughness: { baseColorTexture: image(base(find('Character surface')), few('scale=2048:1024', 'scale=512:256'), 'jpg', jpg), metallicFactor: 0, roughnessFactor: .62 }, normalTexture: image(find('Character surface').normalTexture.index, few('scale=1024:512', 'scale=256:128'), 'jpg', jpg) } }),
+  ...(parts.eyes && { eyes: { pbrMetallicRoughness: { baseColorTexture: image(base(find('Cornea and iris')), 'scale=256:256', 'jpg', jpg), metallicFactor: 0, roughnessFactor: .2 } } }),
+  ...(parts.hair && { hair: { pbrMetallicRoughness: { baseColorTexture: onlyHair ? greyHair(base(find('Fitted cards'))) : image(base(find('Fitted cards')), few('scale=512:512', 'scale=256:256'), 'png'), metallicFactor: 0, roughnessFactor: .7 }, alphaMode: 'MASK', alphaCutoff: .24, doubleSided: true } }),
   lashes: { pbrMetallicRoughness: { metallicFactor: 0, roughnessFactor: .8 }, doubleSided: true }, jeans: { pbrMetallicRoughness: { metallicFactor: 0 }, doubleSided: true }, shoes: { pbrMetallicRoughness: { metallicFactor: 0, roughnessFactor: .75 }, doubleSided: true }, ...Object.fromEntries(['tee', 'knit', 'knitSleeves', 'collar'].map(k => [k, { pbrMetallicRoughness: { metallicFactor: 0 }, doubleSided: true }])),
 };
 rmSync(tmp, { recursive: true });
 // skeleton first; a skinned mesh ignores its own node transform, so quantised positions are undone in the bind matrices
 const idOf = new Map(), addBone = i => { const n = J.nodes[i], k = G.nodes.length, o = { name: n.name.replace(/^mixamorig:?/, '') }; G.nodes.push(o); idOf.set(i, k); if (n.translation) o.translation = n.translation.map(x => x * S_); if (n.rotation) o.rotation = n.rotation; const c = (n.children || []).filter(x => joints.includes(x)).map(addBone); if (c.length) o.children = c; return k; };
-G.nodes.push({ name: 'Kid', children: [], extras: { size: S_, girth: GIRTH, head: HEAD } }); G.nodes[0].children.push(addBone(joints[0]));
+G.nodes.push({ name: 'Kid', children: [], extras: { size: S_, girth: GIRTH, head: HEAD, unit: 2, ...(onlyHair && { grey: grey * .5 }) } }); G.nodes[0].children.push(addBone(joints[0]));
 const R = 2, scale = M4().makeScale(R, R, R), ib = new Float32Array(joints.length * 16); joints.forEach((q, i) => world[q].clone().invert().multiply(scale).toArray(ib, i * 16));
 G.skins.push({ joints: joints.map(i => idOf.get(i)), inverseBindMatrices: acc(ib, 'MAT4', 5126, joints.length) });
 let total = 0;

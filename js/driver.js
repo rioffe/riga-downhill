@@ -1,5 +1,5 @@
 // Skinned characters made in Humanoit, posed with the same targets as the modelled kids. All of them are optional:
-// assets/kid.glb drives the player's kart, assets/people/index.json lists the rest, e.g. ["andris", "ilze"], each with a
+// assets/kid.glb and kid-girl.glb drive the player's kart, with a hairstyle from assets/people/hair (its index.json lists them), assets/people/index.json lists the rest, e.g. ["andris", "ilze"], each with a
 // full andris.glb for the karts and a light andris-lite.glb for the roadside. Whoever is missing stays a modelled kid.
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
@@ -9,10 +9,11 @@ const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z), Q = () => new THR
 const PALM_ = .065, SOLE_ = .058; // how far the grip sits past the wrist, and the foot target past the ankle
 const sources = new Map(), hatHair = new Map();
 /** Which model a look gets: its `driver` (true is the player), light if `lite`. */
-const keyOf = look => look.driver === true ? 'kid' : look.driver ? look.driver + (look.lite ? '-lite' : '') : '';
+const keyOf = look => look.driver === true ? (look.girl ? 'kid-girl' : 'kid') : look.driver ? look.driver + (look.lite ? '-lite' : '') : '';
 /** How a model was reshaped: {size, girth, head}. */
 export const buildOf = look => ({ size: 1, girth: 1, head: 1, ...shape(sources.get(keyOf(look))) });
 const shape = s => { let u; s?.traverse(o => { if (o.userData.size) u = o.userData; }); return u; };
+export let cuts = []; // hairstyles the player can pick
 export let people = []; // ids with a model, for the crowd to draw from
 
 export const hasDriver = look => sources.has(keyOf(look));
@@ -22,7 +23,11 @@ export async function loadDriver() {
   const rest = fetch(url('people/index.json')).then(r => r.ok ? r.json() : []).catch(() => []).then(async ids => {
     const ok = await Promise.all(ids.map(async id => (await Promise.all([load(id, `people/${id}.glb`), load(id + '-lite', `people/${id}-lite.glb`)])).every(Boolean))); people = ids.filter((_, i) => ok[i]);
   });
-  await Promise.all([load('kid', 'kid.glb'), rest]);
+  const player = load('kid', 'kid.glb').then(async ok => { // the rest is only worth asking for if there is a player model
+    if (!ok) return; const ids = await fetch(url('people/hair/index.json')).then(r => r.ok ? r.json() : []).catch(() => []);
+    const [, ...got] = await Promise.all([load('kid-girl', 'kid-girl.glb'), ...ids.map(id => load('hair-' + id, `people/hair/${id}.glb`))]); cuts = ids.filter((_, i) => got[i]);
+  });
+  await Promise.all([player, rest]);
 }
 
 /** Rotation taking a rest frame (direction, pole) to a posed one. */
@@ -31,6 +36,9 @@ const basis = (dir, pole, q) => {
   return q.setFromRotationMatrix(basis.m.makeBasis(x, y, z));
 };
 basis.x = V(); basis.y = V(); basis.z = V(); basis.m = new THREE.Matrix4();
+
+/** Lights both faces of a strand alike; otherwise those seen from behind go dark, which shows in fair hair. */
+const strands = s => { s.fragmentShader = s.fragmentShader.replace('#include <normal_fragment_begin>', THREE.ShaderChunk.normal_fragment_begin.replace('gl_FrontFacing ? 1.0 : - 1.0', '1.0')); };
 
 /** Hair pressed flat where a hat covers it. `c` is the hat's centre in the rest pose. */
 function flattened(geo, c, s) {
@@ -42,24 +50,55 @@ function flattened(geo, c, s) {
   return g;
 }
 
+const scalps = new Map();
+/** Skin tinted under the hair, so gaps between the strands don't look bald. */
+function scalped(key, skin, hair, head, colour) {
+  const C = .009, p = skin.attributes.position, v = V();
+  if (!scalps.has(key)) {
+    const cells = new Set(), h = hair.attributes.position, id = (x, y, z) => `${x},${y},${z}`, at = i => { v.fromBufferAttribute(h, i); return id(Math.floor(v.x / C), Math.floor(v.y / C), Math.floor(v.z / C)); };
+    for (let i = 0; i < h.count; i++) cells.add(at(i));
+    const mask = new Float32Array(p.count);
+    for (let i = 0; i < p.count; i++) {
+      v.fromBufferAttribute(p, i); if (v.y < head.y + (v.z > head.z + .035 ? .085 : .02)) continue;
+      const x = Math.floor(v.x / C), y = Math.floor(v.y / C), z = Math.floor(v.z / C); let n = 0;
+      for (let a = -1; a < 2; a++) for (let b = -1; b < 2; b++) for (let c = -1; c < 2; c++) if (cells.has(id(x + a, y + b, z + c))) n++;
+      mask[i] = Math.min(1, n / 5);
+    }
+    scalps.set(key, mask);
+  }
+  const g = skin.clone(), mask = scalps.get(key), c = new Float32Array(p.count * 3), t = [colour.r / .62, colour.g / .4, colour.b / .3];
+  for (let i = 0; i < p.count; i++) for (let k = 0; k < 3; k++) c[i * 3 + k] = 1 + (Math.min(1, t[k]) - 1) * mask[i] * .85;
+  g.setAttribute('color', new THREE.BufferAttribute(c, 3)); return g;
+}
+
 /** Same interface as makeKid: {group, pose, head, dispose}. Two extras in the pose: `hips` tilts the pelvis, and with
  *  `sole` (the way the soles face) the feet targets are the ankles, so a foot can be planted on something.
  *   mats: {shirt, denim} and maybe {knit, knitSleeves, collar}
  *  for a look whose `top` is 'knit' or 'flannel'; dress(head) adds the headgear. */
 export function makeDriver(look, mats, dress) {
-  const key = keyOf(look), source = sources.get(key); if (!source) return null;
+  const key = keyOf(look), source = sources.get(key); let hairKey = key; if (!source) return null;
   const build = buildOf(look), PALM = PALM_ * build.size, SOLE = SOLE_ * build.size, hs = build.size * build.head;
   const group = new THREE.Group(), model = clone(source), B = {}, rest = {}, at = {}, own = []; group.add(model); model.updateMatrixWorld(true);
   model.traverse(o => { if (o.isBone || /^(Hips|Spine|Head|Neck)/.test(o.name)) { B[o.name] = o; rest[o.name] = o.getWorldQuaternion(Q()); at[o.name] = o.getWorldPosition(V()); } });
   const hips = at.Hips.clone(); const lift = look.stands ? hips.y - .79 : 0; model.position.sub(hips).y += lift; // origin at the hips, like the modelled kid; on their feet, taller ones have higher hips
   const skull = at.Head.clone().add(V(0, .098, .004).multiplyScalar(hs)), hatted = (look.hat || 'helmet') !== 'none';
+  if (look.driver === true && cuts.length) { // the player's hair is a model of its own, on the same bones
+    const cut = 'hair-' + (cuts.includes(look.cut) ? look.cut : cuts[0]), from = sources.get(cut); let wig, skin, grey = 1;
+    from.traverse(o => { if (o.isSkinnedMesh) wig = o; if (o.userData.grey) grey = o.userData.grey; }); model.traverse(o => { if (o.name === 'skin') skin = o; });
+    const hair = new THREE.SkinnedMesh(wig.geometry, wig.material.clone()), colour = new THREE.Color(look.hair || '#6b4423'); own.push(hair.material); hair.name = 'hair';
+    hair.material.color.copy(colour).multiplyScalar(1 / grey); hair.position.copy(wig.position); hair.quaternion.copy(wig.quaternion); hair.scale.copy(wig.scale); skin.parent.add(hair);
+    hair.bind(new THREE.Skeleton(wig.skeleton.bones.map(b => B[b.name]), wig.skeleton.boneInverses), wig.bindMatrix);
+    skin.geometry = scalped(key + cut, skin.geometry, wig.geometry, at.Head, colour); own.push(skin.geometry); skin.material = skin.material.clone(); skin.material.vertexColors = true; own.push(skin.material);
+    hairKey = cut;
+  }
   const has = n => !!model.getObjectByName(n), top = look.top === 'flannel' && has('collar') ? 'flannel' : has('knit') && (look.top === 'knit' || !has('tee')) ? 'knit' : 'tee', hidden = { tee: ['knit', 'knitSleeves', 'collar'], knit: ['tee', 'arms', 'collar'], flannel: ['tee', 'arms'] }[top];
   model.traverse(o => {
     if (!o.isMesh) return; if (hidden.includes(o.name)) { o.visible = false; return; } if (mats[o.name]) o.material = mats[o.name];
     o.castShadow = o.receiveShadow = true; o.frustumCulled = false;
     if (o.name === 'tee') o.material = mats.shirt; else if (o.name === 'jeans') o.material = mats.denim;
-    if (o.name === 'eyes' || o.name === 'lashes') o.castShadow = false;
-    if (o.name === 'hair' && hatted) { if (!hatHair.has(key)) hatHair.set(key, flattened(o.geometry, skull, hs)); o.geometry = hatHair.get(key); }
+    if (o.name === 'eyes' || o.name === 'lashes' || o.name === 'hair') o.castShadow = false; // strands would streak each other
+    if (o.name === 'hair') o.material.onBeforeCompile = strands;
+    if (o.name === 'hair' && hatted) { if (!hatHair.has(hairKey)) hatHair.set(hairKey, flattened(o.geometry, skull, hs)); o.geometry = hatHair.get(hairKey); }
   });
   // headgear hangs from the skull, upright in the rest pose
   const head = new THREE.Group(); head.quaternion.copy(rest.Head).invert(); head.position.copy(skull).sub(at.Head).applyQuaternion(head.quaternion); B.Head.add(head); dress(head, hs);
