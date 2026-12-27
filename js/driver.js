@@ -5,14 +5,15 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { clone } from 'three/addons/utils/SkeletonUtils.js';
+import { press } from './hats.js';
 
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z), Q = () => new THREE.Quaternion();
 const PALM_ = .065, SOLE_ = .058; // how far the grip sits past the wrist, and the foot target past the ankle
 const sources = new Map(), hatHair = new Map();
 /** Which model a look gets: its `driver` (true is the player), light if `lite`. */
 const keyOf = look => look.driver === true ? (look.girl ? 'kid-girl' : 'kid') : look.driver ? look.driver + (look.lite ? '-lite' : '') : '';
-/** How a model was reshaped: {size, girth, head}. */
-export const buildOf = look => ({ size: 1, girth: 1, head: 1, ...shape(sources.get(keyOf(look))) });
+/** How a model was reshaped: {size, girth, head}. Its vertices are stored in units of `unit` metres. */
+export const buildOf = look => ({ size: 1, girth: 1, head: 1, unit: 1, ...shape(sources.get(keyOf(look))) });
 const shape = s => { let u; s?.traverse(o => { if (o.userData.size) u = o.userData; }); return u; };
 export let cuts = []; // hairstyles the player can pick
 export let people = []; // ids with a model, for the crowd to draw from
@@ -43,28 +44,27 @@ basis.x = V(); basis.y = V(); basis.z = V(); basis.m = new THREE.Matrix4();
 /** Lights both faces of a strand alike; otherwise those seen from behind go dark, which shows in fair hair. */
 const strands = s => { s.fragmentShader = s.fragmentShader.replace('#include <normal_fragment_begin>', THREE.ShaderChunk.normal_fragment_begin.replace('gl_FrontFacing ? 1.0 : - 1.0', '1.0')); };
 
-/** Hair pressed flat where a hat covers it. `c` is the hat's centre in the rest pose. */
-function flattened(geo, c, s) {
-  const g = geo.clone(), p = g.attributes.position, v = V();
-  for (let i = 0; i < p.count; i++) {
-    v.fromBufferAttribute(p, i).sub(c); const r = Math.hypot(v.x / .098, v.y / .112, v.z / .116) / s, k = THREE.MathUtils.smoothstep(v.y, -.045 * s, .0);
-    if (r > 1) v.multiplyScalar(THREE.MathUtils.lerp(1, 1 / r, k)); v.add(c); p.setXYZ(i, v.x, v.y, v.z);
-  }
+const SCALE = 1.04; // of headgear, for a head of size 1
+/** Hair as it lies under a hat. `c` is the hat's middle in the rest pose, s the size of the head. */
+function flattened(geo, c, s, hat, unit) {
+  const g = geo.clone(), p = g.attributes.position, v = V(), get = i => v.fromBufferAttribute(p, i).multiplyScalar(unit).sub(c).divideScalar(SCALE * s);
+  let far = 0, wide = 0; for (let i = 0; i < p.count; i += 5) if (get(i).z < -.15) { far++; wide = Math.max(wide, Math.abs(v.x)); } const tail = far > 40 && wide < .075; // only a plait or a ponytail reaches that far back and stays narrow
+  for (let i = 0; i < p.count; i++) { press(get(i), hat, tail).multiplyScalar(SCALE * s).add(c).divideScalar(unit); p.setXYZ(i, v.x, v.y, v.z); }
   return g;
 }
 
 const scalps = new Map();
 /** Skin tinted under the hair, so gaps between the strands don't look bald. */
-function scalped(key, skin, hair, head, colour) {
+function scalped(key, skin, hair, head, colour, unit) {
   const C = .009, p = skin.attributes.position, v = V();
   if (!scalps.has(key)) {
-    const cells = new Set(), h = hair.attributes.position, id = (x, y, z) => `${x},${y},${z}`, at = i => { v.fromBufferAttribute(h, i); return id(Math.floor(v.x / C), Math.floor(v.y / C), Math.floor(v.z / C)); };
+    const cells = new Set(), h = hair.attributes.position, id = (x, y, z) => `${x},${y},${z}`, at = i => { v.fromBufferAttribute(h, i).multiplyScalar(unit); return id(Math.floor(v.x / C), Math.floor(v.y / C), Math.floor(v.z / C)); };
     for (let i = 0; i < h.count; i++) cells.add(at(i));
     const mask = new Float32Array(p.count);
     for (let i = 0; i < p.count; i++) {
-      v.fromBufferAttribute(p, i); if (v.y < head.y + (v.z > head.z + .035 ? .085 : .02)) continue;
-      const x = Math.floor(v.x / C), y = Math.floor(v.y / C), z = Math.floor(v.z / C); let n = 0;
-      for (let a = -1; a < 2; a++) for (let b = -1; b < 2; b++) for (let c = -1; c < 2; c++) if (cells.has(id(x + a, y + b, z + c))) n++;
+      v.fromBufferAttribute(p, i).multiplyScalar(unit); if (v.y < head.y + (v.z > head.z + .035 ? .085 : .02)) continue;
+      let n = 0; const out = v.z < head.z - .025 ? 4 : 1, dx = v.x - head.x, dy = v.y - head.y - .09, dz = v.z - head.z, l = .012 / Math.hypot(dx, dy, dz); // behind the ears hair stands further off, so look further out
+      for (let k = 0; k < out; k++) { const x = Math.floor((v.x + dx * l * k) / C), y = Math.floor((v.y + dy * l * k) / C), z = Math.floor((v.z + dz * l * k) / C); let q = 0; for (let a = -1; a < 2; a++) for (let b = -1; b < 2; b++) for (let c = -1; c < 2; c++) if (cells.has(id(x + a, y + b, z + c))) q++; n = Math.max(n, q); }
       mask[i] = Math.min(1, n / 5);
     }
     scalps.set(key, mask);
@@ -77,21 +77,21 @@ function scalped(key, skin, hair, head, colour) {
 /** Same interface as makeKid: {group, pose, head, dispose}. Two extras in the pose: `hips` tilts the pelvis, and with
  *  `sole` (the way the soles face) the feet targets are the ankles, so a foot can be planted on something.
  *   mats: {shirt, denim} and maybe {knit, knitSleeves, collar}
- *  for a look whose `top` is 'knit' or 'flannel'; dress(head) adds the headgear. */
+ *  for a look whose `top` is 'knit' or 'flannel'; dress(head) adds the headgear, in metres for a head of size 1. */
 export function makeDriver(look, mats, dress) {
   const key = keyOf(look), source = sources.get(key); let hairKey = key; if (!source) return null;
   const build = buildOf(look), PALM = PALM_ * build.size, SOLE = SOLE_ * build.size, hs = build.size * build.head;
   const group = new THREE.Group(), model = clone(source), B = {}, rest = {}, at = {}, own = []; group.add(model); model.updateMatrixWorld(true);
   model.traverse(o => { if (o.isBone || /^(Hips|Spine|Head|Neck)/.test(o.name)) { B[o.name] = o; rest[o.name] = o.getWorldQuaternion(Q()); at[o.name] = o.getWorldPosition(V()); } });
   const hips = at.Hips.clone(); const lift = look.stands ? hips.y - .79 : 0; model.position.sub(hips).y += lift; // origin at the hips, like the modelled kid; on their feet, taller ones have higher hips
-  const skull = at.Head.clone().add(V(0, .098, .004).multiplyScalar(hs)), hatted = (look.hat || 'helmet') !== 'none';
+  const skull = at.Head.clone().add(V(0, .098, .004).multiplyScalar(hs)), hat = look.hat || 'helmet', hatted = hat !== 'none';
   if (look.driver === true && cuts.length) { // the player's hair is a model of its own, on the same bones
     const cut = 'hair-' + (cuts.includes(look.cut) ? look.cut : cuts[0]), from = sources.get(cut); let wig, skin, grey = 1;
     from.traverse(o => { if (o.isSkinnedMesh) wig = o; if (o.userData.grey) grey = o.userData.grey; }); model.traverse(o => { if (o.name === 'skin') skin = o; });
     const hair = new THREE.SkinnedMesh(wig.geometry, wig.material.clone()), colour = new THREE.Color(look.hair || '#6b4423'); own.push(hair.material); hair.name = 'hair';
     hair.material.color.copy(colour).multiplyScalar(1 / grey); hair.position.copy(wig.position); hair.quaternion.copy(wig.quaternion); hair.scale.copy(wig.scale); skin.parent.add(hair);
     hair.bind(new THREE.Skeleton(wig.skeleton.bones.map(b => B[b.name]), wig.skeleton.boneInverses), wig.bindMatrix);
-    skin.geometry = scalped(key + cut, skin.geometry, wig.geometry, at.Head, colour); own.push(skin.geometry); skin.material = skin.material.clone(); skin.material.vertexColors = true; own.push(skin.material);
+    skin.geometry = scalped(key + cut, skin.geometry, wig.geometry, at.Head, colour, build.unit); own.push(skin.geometry); skin.material = skin.material.clone(); skin.material.vertexColors = true; own.push(skin.material);
     hairKey = cut;
   }
   const has = n => !!model.getObjectByName(n), top = look.top === 'flannel' && has('collar') ? 'flannel' : has('knit') && (look.top === 'knit' || !has('tee')) ? 'knit' : 'tee', hidden = { tee: ['knit', 'knitSleeves', 'collar'], knit: ['tee', 'arms', 'collar'], flannel: ['tee', 'arms'] }[top];
@@ -101,10 +101,10 @@ export function makeDriver(look, mats, dress) {
     if (o.name === 'tee') o.material = mats.shirt; else if (o.name === 'jeans') o.material = mats.denim;
     if (o.name === 'eyes' || o.name === 'lashes' || o.name === 'hair') o.castShadow = false; // strands would streak each other
     if (o.name === 'hair') o.material.onBeforeCompile = strands;
-    if (o.name === 'hair' && hatted) { if (!hatHair.has(hairKey)) hatHair.set(hairKey, flattened(o.geometry, skull, hs)); o.geometry = hatHair.get(hairKey); }
+    if (o.name === 'hair' && hatted) { const k = hairKey + hat; if (!hatHair.has(k)) hatHair.set(k, flattened(o.geometry, skull, hs, hat, build.unit)); o.geometry = hatHair.get(k); }
   });
   // headgear hangs from the skull, upright in the rest pose
-  const head = new THREE.Group(); head.quaternion.copy(rest.Head).invert(); head.position.copy(skull).sub(at.Head).applyQuaternion(head.quaternion); B.Head.add(head); dress(head, hs);
+  const head = new THREE.Group(); head.quaternion.copy(rest.Head).invert(); head.position.copy(skull).sub(at.Head).applyQuaternion(head.quaternion); B.Head.add(head); head.scale.setScalar(SCALE * hs); dress(head);
 
   // Bones are turned in the driver's own space, parents first.
   const now = {}, q = Q(), e = new THREE.Euler();

@@ -4,6 +4,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { kartStats, clamp, lerp, mulberry32 } from './sim.js';
 import { tex, canvasTex, tiled, pbr } from './assets.js';
 import { makeDriver, hasDriver, buildOf } from './driver.js';
+import { headgear, star } from './hats.js';
 
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 const R = Math.random;
@@ -112,27 +113,6 @@ function glasses(head, m) { // thin wire frames, from the chemist on Brīvības 
   mesh(once('bridge', () => new THREE.CylinderGeometry(.0014, .0014, .02, 5).rotateZ(Math.PI / 2)), m.dark, 0, GLASSES_Y + .004, .111, head);
 }
 const GLASSES_Y = -.034;
-function headgear(look, head, { m, mine, knit, sleeve, trim }) {
-  const hat = look.hat || 'helmet';
-  if (hat === 'helmet') { // open-face scooter helmet with goggles pushed up
-    const g = once('helmet', () => { const s = new THREE.SphereGeometry(.128, 40, 24, 0, Math.PI * 2, 0, Math.PI * .62), p = s.attributes.position; for (let i = 0; i < p.count; i++) { const z = p.getZ(i), y = p.getY(i), open = clamp((z - .02) / .06, 0, 1) * clamp((.05 - y) / .05, 0, 1); p.setXYZ(i, p.getX(i) * .97, lerp(y, .048, open), z * 1.04 - .006 - open * .004); } s.computeVertexNormals(); return s; });
-    const hm = mine(new THREE.MeshPhysicalMaterial({ side: THREE.DoubleSide, roughness: .35, clearcoat: 1, clearcoatRoughness: .12, map: canvasTex(512, 256, (c, w, h) => { c.fillStyle = look.b; c.fillRect(0, 0, w, h); c.fillStyle = look.a; for (const u of [.25, .75]) { c.fillRect(w * u - 24, 0, 48, h); } c.fillRect(0, h * .84, w, 14); for (let i = 0; i < 40; i++) { c.fillStyle = 'rgba(60,50,40,.18)'; c.fillRect(R() * w, R() * h, 2 + R() * 10, 1 + R()); } }) }));
-    mesh(g, hm, 0, .012, 0, head);
-    mesh(once('rim', () => T4(T4(new THREE.TorusGeometry(.119, .006, 8, 40, Math.PI * 1.06), 0, 0, 0, 0, 0, Math.PI / 2 - Math.PI * .53), 0, 0, 0, -Math.PI / 2, 0, 0)), m.dark, 0, -.028, -.004, head);
-    mesh(once('goggles', () => merge([...[-1, 1].map(s => T4(new THREE.TorusGeometry(.026, .007, 8, 20), s * .034, .072, .117, -.45, s * .32, 0)), T4(new THREE.TorusGeometry(.133, .007, 6, 40), 0, .058, -.004, Math.PI / 2 - .12, 0, 0, V(.97, 1.02, 1))])), m.dark, 0, 0, 0, head);
-    const lens = mesh(once('lens', () => merge([-1, 1].map(s => T4(new THREE.SphereGeometry(.025, 16, 10), s * .034, .072, .116, -.45, s * .32, 0, V(1, 1, .35))))), m.steel, 0, 0, 0, head); lens.castShadow = false;
-  } else if (hat === 'cap') {
-    mesh(once('capdome', () => T4(new THREE.SphereGeometry(.118, 32, 14, 0, Math.PI * 2, 0, Math.PI * .47), 0, .03, -.004, -.06, 0, 0, V(.96, .95, 1.04))), sleeve, 0, 0, 0, head);
-    mesh(once('capbrim', () => { const g = new THREE.CylinderGeometry(.092, .092, .007, 28, 1, false, -Math.PI / 2, Math.PI); g.scale(1, 1, .95); return T4(g, 0, .04, .075, .14); }), trim, 0, 0, 0, head);
-    mesh(once('capbtn', () => new THREE.SphereGeometry(.011, 10, 8)), trim, 0, .141, -.004, head);
-  } else if (hat === 'knit') {
-    const km = mine(new THREE.MeshStandardMaterial({ ...knit, map: canvasTex(8, 128, (c, w, h) => { for (let y = 0; y < h; y += 16) { c.fillStyle = (y / 16) % 2 ? look.a : look.b; c.fillRect(0, y, w, 16); } }) }));
-    mesh(once('knit', () => T4(new THREE.SphereGeometry(.122, 32, 16, 0, Math.PI * 2, 0, Math.PI * .5), 0, .022, -.004, -.08, 0, 0, V(.97, 1.05, 1.03))), km, 0, 0, 0, head);
-    mesh(once('brimroll', () => T4(new THREE.TorusGeometry(.115, .014, 10, 36), 0, .028, -.003, Math.PI / 2 - .08, 0, 0)), trim, 0, 0, 0, head);
-    mesh(once('pom', () => { const g = new THREE.IcosahedronGeometry(.034, 3), p = g.attributes.position; for (let i = 0; i < p.count; i++) { const s = .85 + .3 * Math.abs(Math.sin(i * 12.9)); p.setXYZ(i, p.getX(i) * s, p.getY(i) * s, p.getZ(i) * s); } g.computeVertexNormals(); return g; }), trim, 0, .165, -.012, head);
-  }
-}
-
 /** Stockinette knitting, one stitch per cell: colour(column, row) picks the yarn. */
 function knitTexture(cols, rows, w, h, colour, repeat) {
   return canvasTex(w, h, g => {
@@ -144,7 +124,6 @@ function knitTexture(cols, rows, w, h, colour, repeat) {
   }, repeat);
 }
 // Sweater patterns: 128 stitches round, 92 rows from hem to collar. The star is the auseklis from Latvian mittens.
-const star = (x, y) => { const p = Math.abs(x), q = Math.abs(y), m = Math.max(p, q), n = Math.min(p, q); return n > 0 && n < m && n <= 8 - m; };
 const KNITS = {
   star: (x, y) => { const c = (x % 16) - 8, d = y - 62; if (Math.abs(d) <= 7) return star(c, d); const e = Math.abs(d); return e === 10 || e === 15 || (e > 10 && e < 15 && (x + (e - 11)) % 4 < 2); },
   stripes: (x, y) => (y > 48 && y < 56) || (y > 59 && y < 62) || (y > 42 && y < 45),
@@ -167,12 +146,11 @@ const plaidBody = (a, b, px) => canvasTex(px, px / 2, (g, w, h) => {
 
 /** look: {a, b, num, hat, seed, girl, driver, top, knit}. Origin at the hips; `pose` places hands and feet in the kid's own space. */
 export function makeKid(look) {
-  const m = materials(), rnd = mulberry32((look.seed || 1) * 331), skin = SKIN[rnd() * 3 | 0], hair = look.hair || HAIR[rnd() * HAIR.length | 0], cut = CUTS[look.cut] ? look.cut : look.girl ? 'braid' : 'crew', own = [];
+  const m = materials(), rnd = mulberry32((look.seed || 1) * 331), skin = SKIN[rnd() * 3 | 0], hair = look.hair || HAIR[rnd() * HAIR.length | 0], cut = look.hat !== 'none' && !['crew', 'tail'].includes(look.cut) ? (look.girl ? 'braid' : 'crew') : CUTS[look.cut] ? look.cut : look.girl ? 'braid' : 'crew', own = []; // modelled hair can't be pressed under a hat, so there it is a plain cut
   const mine = x => (own.push(x), x), root = new THREE.Group(), torso = new THREE.Group(), head = new THREE.Group();
   root.add(torso); head.position.set(0, .505, -.005); torso.add(head);
   const knit = { normalMap: tiled(tex.hessian_230.nor, 5, 5), normalScale: new THREE.Vector2(.35, .35), roughness: .95 };
   const shirt = mine(new THREE.MeshStandardMaterial({ map: shirtTexture(look.a, look.b, look.num), ...knit })), sleeve = mine(new THREE.MeshStandardMaterial({ color: look.a, ...knit }));
-  const trim = mine(new THREE.MeshPhysicalMaterial({ color: look.b, roughness: .38, clearcoat: .6, clearcoatRoughness: .25 }));
   let body = shirt, arm = sleeve, cuff = null;
   if (look.driver) {
     shirt.side = THREE.DoubleSide;
@@ -180,7 +158,7 @@ export function makeKid(look) {
     const cloth = (key, make, o) => look.lite ? once('cloth' + key, () => fabric(make(), o)) : mine(fabric(make(), o)), fabric = (map, o) => new THREE.MeshStandardMaterial({ map, roughness: .95, side: THREE.DoubleSide, ...o }), { a, b } = look, kn = look.knit || 'star';
     const wear = look.top === 'knit' ? { knit: cloth(`knit${a}${b}${kn}`, () => knitBody(a, b, kn, look.lite ? 512 : 1024)), knitSleeves: cloth('sleeve' + a, () => knitTile(a)) }
       : look.top === 'flannel' ? { knit: cloth(`plaid${a}${b}`, () => plaidBody(a, b, look.lite ? 512 : 1024)), knitSleeves: cloth(`tile${a}${b}`, () => plaidTile(a, b)), collar: cloth(`tile${a}${b}`, () => plaidTile(a, b)) } : {};
-    const d = makeDriver(look, { shirt, denim: m.jeans[look.driver === true ? 0 : (look.seed || 0) % 4], ...wear }, (h, size) => { h.scale.setScalar(1.04 * size); if (look.glasses) glasses(h, m); headgear(look, h, { m, mine, knit, sleeve, trim }); });
+    const d = makeDriver(look, { shirt, denim: m.jeans[look.driver === true ? 0 : (look.seed || 0) % 4], ...wear }, h => { if (look.glasses) glasses(h, m); headgear(look, h, { m, mine }); });
     if (d) return { ...d, dispose() { d.dispose(); for (const x of own) { x.map?.dispose(); x.normalMap?.dispose(); x.dispose(); } } };
   }
   if (look.top === 'knit' || look.top === 'flannel') { // the same cloth on the modelled kid
@@ -190,7 +168,7 @@ export function makeKid(look) {
   mesh(once('torso', () => loft(ease([[-.05, .0005, .0005], [-.045, .10, .08], [.02, .125, .092], [.12, .118, .083, .006], [.22, .135, .09, .008], [.30, .148, .086, .002], [.345, .125, .07, -.004], [.375, .068, .054, -.006], [.392, .05, .046, -.006], [.388, .001, .001, -.006]]), 28)), body, 0, 0, 0, torso);
   mesh(once('pelvis', () => loft(ease([[-.085, .0005, .0005], [-.08, .1, .085], [-.02, .132, .1], [.035, .126, .094], [.045, .12, .088], [.046, .001, .001]]), 24)), m.denim, 0, 0, 0, root);
   mesh(once(`head${skin}${hair}${cut}${!!look.girl}`, () => headGeometry(skin, hair, cut, look.girl)), m.organic, 0, 0, 0, head);
-  headgear(look, head, { m, mine, knit, sleeve, trim });
+  headgear(look, head, { m, mine, form: 'model' });
   // limbs, each bone modelled along -Y from its joint
   const upper = once('uarm', () => loft(ease([[.03, .0005, .0005], [.025, .036, .036], [-.02, .05, .05], [-.09, .047, .047], [-.15, .052, .052], [-.152, .036, .036], [-.14, .002, .002]]), 16));
   const elbow = once(`elbow${skin}`, () => paint(loft(ease([[-.11, .0005, .0005], [-.12, .034, .034], [-.2, .031, .031], [-UARM, .029, .029], [-UARM - .028, .0005, .0005]]), 14), skin));

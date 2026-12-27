@@ -34,6 +34,7 @@ No build step: plain ES modules. Serve the folder with `python3 -m http.server` 
 | `js/world.js` | The parks: terrain, path, furniture, crowd, skyline |
 | `js/foliage.js` | Procedural trees, grass, wind |
 | `js/kart.js` | Karts and kids (posed with IK) |
+| `js/hats.js` | Helmets, caps and knitted beanies, fitted to the head, with the hair pressed under them |
 | `js/driver.js` | Optional realistic people: skinned characters, posed with the same targets |
 | `js/lang.js` | Every word on the screen, in English, Latvian and Russian |
 | `js/garage.js` | The shed |
