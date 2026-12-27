@@ -146,7 +146,7 @@ function makeRacer(cfg, T, s, d, extra) {
     cfg, st: kartStats(cfg), x: T.px[i] + T.sx[i] * d, z: T.pz[i] + T.sz[i] * d, th: T.headingAt(i),
     vx: 0, vz: 0, vf: 0, del: 0, delv: 0, rope: 0, idx: i, s, d, speed: 0, slide: 0, grass: false, brake: false,
     finished: false, time: 0, wob: Math.random() * 10, lane: d, laneTarget: d, laneT: 1, skill: 1, isPlayer: false,
-    dragMul: 1, hit: 0, spin: 0, walls: 0, crashes: 0, ai: true,
+    dragMul: 1, still: 0, hit: 0, spin: 0, walls: 0, crashes: 0, ai: true,
   };
   return Object.assign(k, extra || {});
 }
@@ -270,6 +270,14 @@ function aiControl(k, dt, T, racers) {
   for (let m = 0; m < 22; m++) kmax = Math.max(kmax, Math.abs(T.K[Math.min(T.N - 1, k.idx + m)]));
   const safe = Math.sqrt(st.mu * G * 0.8 / kmax) * k.skill;
   k.brake = !k.finished && spd > safe + 0.6;
+  // stranded against a tree or across the path: turn the kart back towards it and scoot with the feet, backing off now and then
+  const freed = spd > 2.2 && !k.grass;
+  k.still = k.finished || k.s < T.pre + 16 || (k.still > 1 ? freed : spd > 0.6) ? 0 : k.still + dt;
+  if (k.still > 1) {
+    k.th -= clamp(alpha, -1, 1) * 1.6 * dt; k.brake = false;
+    const back = k.still % 5 > 4;
+    if (spd < 2.4 && (back || Math.abs(alpha) < 1)) pushKart(k, (back ? -3.5 : 3.5) * dt);
+  }
   // a friend runs alongside and pushes at the start
   if (k.s < T.pre + 16 && spd < 5.6 * k.skill * st.push) pushKart(k, 4.2 * st.push * dt);
 }
