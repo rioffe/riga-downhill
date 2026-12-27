@@ -44,7 +44,8 @@ function flattened(geo, c, s) {
 
 /** Same interface as makeKid: {group, pose, head, dispose}. Two extras in the pose: `hips` tilts the pelvis, and with
  *  `sole` (the way the soles face) the feet targets are the ankles, so a foot can be planted on something.
- *   mats: {shirt, denim}; dress(head) adds the headgear. */
+ *   mats: {shirt, denim} and maybe {knit, knitSleeves, collar}
+ *  for a look whose `top` is 'knit' or 'flannel'; dress(head) adds the headgear. */
 export function makeDriver(look, mats, dress) {
   const key = keyOf(look), source = sources.get(key); if (!source) return null;
   const build = buildOf(look), PALM = PALM_ * build.size, SOLE = SOLE_ * build.size, hs = build.size * build.head;
@@ -52,8 +53,10 @@ export function makeDriver(look, mats, dress) {
   model.traverse(o => { if (o.isBone || /^(Hips|Spine|Head|Neck)/.test(o.name)) { B[o.name] = o; rest[o.name] = o.getWorldQuaternion(Q()); at[o.name] = o.getWorldPosition(V()); } });
   const hips = at.Hips.clone(); const lift = look.stands ? hips.y - .79 : 0; model.position.sub(hips).y += lift; // origin at the hips, like the modelled kid; on their feet, taller ones have higher hips
   const skull = at.Head.clone().add(V(0, .098, .004).multiplyScalar(hs)), hatted = (look.hat || 'helmet') !== 'none';
+  const has = n => !!model.getObjectByName(n), top = look.top === 'flannel' && has('collar') ? 'flannel' : has('knit') && (look.top === 'knit' || !has('tee')) ? 'knit' : 'tee', hidden = { tee: ['knit', 'knitSleeves', 'collar'], knit: ['tee', 'arms', 'collar'], flannel: ['tee', 'arms'] }[top];
   model.traverse(o => {
-    if (!o.isMesh) return; o.castShadow = o.receiveShadow = true; o.frustumCulled = false;
+    if (!o.isMesh) return; if (hidden.includes(o.name)) { o.visible = false; return; } if (mats[o.name]) o.material = mats[o.name];
+    o.castShadow = o.receiveShadow = true; o.frustumCulled = false;
     if (o.name === 'tee') o.material = mats.shirt; else if (o.name === 'jeans') o.material = mats.denim;
     if (o.name === 'eyes' || o.name === 'lashes') o.castShadow = false;
     if (o.name === 'hair' && hatted) { if (!hatHair.has(key)) hatHair.set(key, flattened(o.geometry, skull, hs)); o.geometry = hatHair.get(key); }

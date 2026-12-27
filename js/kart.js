@@ -125,7 +125,39 @@ function headgear(look, head, { m, mine, knit, sleeve, trim }) {
   }
 }
 
-/** look: {a, b, num, hat, seed, girl, driver}. Origin at the hips; `pose` places hands and feet in the kid's own space. */
+/** Stockinette knitting, one stitch per cell: colour(column, row) picks the yarn. */
+function knitTexture(cols, rows, w, h, colour, repeat) {
+  return canvasTex(w, h, g => {
+    const cw = w / cols, ch = h / rows; for (let y = 0; y < rows; y++) for (let x = 0; x < cols; x++) {
+      const X = x * cw, Y = h - (y + 1) * ch; g.fillStyle = colour(x, y); g.fillRect(X, Y, cw + .5, ch + .5);
+      g.fillStyle = `rgba(0,0,0,${.2 + R() * .1})`; g.beginPath(); g.moveTo(X, Y); g.lineTo(X + cw * .5, Y + ch * .75); g.lineTo(X + cw, Y); g.lineTo(X + cw, Y + ch * .22); g.lineTo(X + cw * .5, Y + ch); g.lineTo(X, Y + ch * .22); g.fill(); // the V between stitches
+      g.fillStyle = `rgba(255,255,255,${.05 + R() * .07})`; g.fillRect(X + cw * .12, Y + ch * .3, cw * .25, ch * .5); g.fillRect(X + cw * .62, Y + ch * .3, cw * .25, ch * .5);
+    }
+  }, repeat);
+}
+// Sweater patterns: 128 stitches round, 92 rows from hem to collar. The star is the auseklis from Latvian mittens.
+const star = (x, y) => { const p = Math.abs(x), q = Math.abs(y), m = Math.max(p, q), n = Math.min(p, q); return n > 0 && n < m && n <= 8 - m; };
+const KNITS = {
+  star: (x, y) => { const c = (x % 16) - 8, d = y - 62; if (Math.abs(d) <= 7) return star(c, d); const e = Math.abs(d); return e === 10 || e === 15 || (e > 10 && e < 15 && (x + (e - 11)) % 4 < 2); },
+  stripes: (x, y) => (y > 48 && y < 56) || (y > 59 && y < 62) || (y > 42 && y < 45),
+  zigzag: (x, y) => { const z = Math.abs((x % 16) - 8); return [36, 52, 68].some(r => y - r - z >= 0 && y - r - z < 3); },
+  plain: () => false,
+};
+const knitBody = (a, b, name, px) => knitTexture(128, 92, px, px * .72 | 0, (x, y) => (y < 7 || y > 88 ? x % 2 && name === 'plain' : KNITS[name](x, y)) ? b : a, true);
+const knitTile = a => knitTexture(10, 15, 120, 120, () => a, true);
+const plaid = (g, X, Y, w, a, b) => { // one repeat of the check
+  g.save(); g.translate(X, Y); g.scale(w / 256, w / 256); g.fillStyle = a; g.fillRect(0, 0, 256, 256); const band = (at, size, c, al) => { g.globalAlpha = al; g.fillStyle = c; g.fillRect(at, 0, size, 256); g.fillRect(0, at, 256, size); };
+  band(0, 74, '#14110f', .42); band(92, 14, '#14110f', .3); band(118, 7, b, .75); band(196, 7, b, .75); band(32, 5, b, .5); g.restore();
+};
+const plaidTile = (a, b) => { const t = canvasTex(256, 256, g => plaid(g, 0, 0, 256, a, b), true); t.repeat.setScalar(.65); return t; };
+/** The body of a flannel shirt: eight checks round, with the button strip up the front (the texture's side edges) and a chest pocket. */
+const plaidBody = (a, b, px) => canvasTex(px, px / 2, (g, w, h) => {
+  const s = w / 1024; for (let x = 0; x < 8; x++) for (let y = 0; y < 4; y++) plaid(g, x * w / 8, y * h / 4, w / 8, a, b); g.scale(s, s);
+  for (const x of [0, 1024]) { g.fillStyle = 'rgba(0,0,0,.16)'; g.fillRect(x - 17, 0, 34, 512); g.fillStyle = 'rgba(0,0,0,.55)'; g.fillRect(x + (x ? -18 : 16), 0, 2, 512); for (let y = 60; y < 500; y += 66) { g.fillStyle = 'rgba(0,0,0,.5)'; g.beginPath(); g.arc(x, y + 1.5, 7, 0, 7); g.fill(); g.fillStyle = '#e9e2d0'; g.beginPath(); g.arc(x, y, 6, 0, 7); g.fill(); } }
+  g.fillStyle = 'rgba(0,0,0,.14)'; g.fillRect(62, 150, 84, 92); g.strokeStyle = 'rgba(0,0,0,.55)'; g.lineWidth = 2; g.strokeRect(62, 150, 84, 92); g.strokeRect(62, 150, 84, 16);
+}, true);
+
+/** look: {a, b, num, hat, seed, girl, driver, top, knit}. Origin at the hips; `pose` places hands and feet in the kid's own space. */
 export function makeKid(look) {
   const m = materials(), rnd = mulberry32((look.seed || 1) * 331), skin = SKIN[rnd() * 3 | 0], hair = look.hair || HAIR[rnd() * HAIR.length | 0], own = [];
   const mine = x => (own.push(x), x), root = new THREE.Group(), torso = new THREE.Group(), head = new THREE.Group();
@@ -135,7 +167,11 @@ export function makeKid(look) {
   const trim = mine(new THREE.MeshPhysicalMaterial({ color: look.b, roughness: .38, clearcoat: .6, clearcoatRoughness: .25 }));
   if (look.driver) {
     shirt.side = THREE.DoubleSide;
-    const d = makeDriver(look, { shirt, denim: m.jeans[look.driver === true ? 0 : (look.seed || 0) % 4] }, (h, size) => { h.scale.setScalar(1.04 * size); if (look.glasses) glasses(h, m); headgear(look, h, { m, mine, knit, sleeve, trim }); });
+    // fabrics; people beside the road share theirs
+    const cloth = (key, make, o) => look.lite ? once('cloth' + key, () => fabric(make(), o)) : mine(fabric(make(), o)), fabric = (map, o) => new THREE.MeshStandardMaterial({ map, roughness: .95, side: THREE.DoubleSide, ...o }), { a, b } = look, kn = look.knit || 'star';
+    const wear = look.top === 'knit' ? { knit: cloth(`knit${a}${b}${kn}`, () => knitBody(a, b, kn, look.lite ? 512 : 1024)), knitSleeves: cloth('sleeve' + a, () => knitTile(a)) }
+      : look.top === 'flannel' ? { knit: cloth(`plaid${a}${b}`, () => plaidBody(a, b, look.lite ? 512 : 1024)), knitSleeves: cloth(`tile${a}${b}`, () => plaidTile(a, b)), collar: cloth(`tile${a}${b}`, () => plaidTile(a, b)) } : {};
+    const d = makeDriver(look, { shirt, denim: m.jeans[look.driver === true ? 0 : (look.seed || 0) % 4], ...wear }, (h, size) => { h.scale.setScalar(1.04 * size); if (look.glasses) glasses(h, m); headgear(look, h, { m, mine, knit, sleeve, trim }); });
     if (d) return { ...d, dispose() { d.dispose(); for (const x of own) { x.map?.dispose(); x.normalMap?.dispose(); x.dispose(); } } };
   }
   mesh(once('torso', () => loft(ease([[-.05, .0005, .0005], [-.045, .10, .08], [.02, .125, .092], [.12, .118, .083, .006], [.22, .135, .09, .008], [.30, .148, .086, .002], [.345, .125, .07, -.004], [.375, .068, .054, -.006], [.392, .05, .046, -.006], [.388, .001, .001, -.006]]), 28)), shirt, 0, 0, 0, torso);
@@ -308,7 +344,7 @@ export function makeKart(c) {
   // soft contact shadow
   const blob = new THREE.Mesh(once('blobG', () => new THREE.PlaneGeometry(1.15, 1)), once('blobM', () => new THREE.MeshBasicMaterial({ map: blobTex(), transparent: true, depthWrite: false, opacity: .75, polygonOffset: true, polygonOffsetFactor: -6, polygonOffsetUnits: -6 }))); blob.rotation.x = -Math.PI / 2; blob.scale.y = len * 1.2; blob.position.set(0, .012, 0); blob.renderOrder = 2; group.add(blob);
 
-  const kid = makeKid(c); kid.group.position.set(0, deckY + (sits ? (.098 + SEAT.y) * thick : .098), seatZ + (sits ? (.165 + SEAT.z) * thick - .165 : 0)); group.add(kid.group);
+  const kid = makeKid(c); kid.group.position.set(0, deckY + (sits ? (.098 + SEAT.y) * thick : .098), seatZ + (sits ? (.165 + SEAT.z) * thick - .165 + (c.top ? .012 : 0) : 0)); group.add(kid.group);
   const hy = kid.group.position.y, ropes = [0, 1].map(() => mesh(ropeGeometry(), m.rope, 0, 0, 0, group)); ropes.forEach(q => { q.name = 'rope'; q.frustumCulled = false; own.push(q.geometry); });
   const knot = once('knot', () => new THREE.SphereGeometry(.0135, 10, 8).scale(1, .85, 1)), ends = ropes.map(() => mesh(knot, m.rope, 0, 0, 0, group)); // the tails end in a knot
   for (const x of [-KNOT.x, KNOT.x]) { mesh(knot, m.rope, x, KNOT.y, KNOT.z, front); for (const d of [-.006, .006]) mesh(once('lash', () => new THREE.TorusGeometry(.038, .0065, 6, 20).rotateY(Math.PI / 2).scale(1, .85, 1.12)), m.rope, x + d, .014, 0, front); }

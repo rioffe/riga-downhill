@@ -191,10 +191,10 @@ const STRIPES = { none: 'None', center: 'Centre', twin: 'Twin', chevron: 'Arrow'
 const ROSTER = [
   { id: 'andris', hat: 'helmet', seed: 4, name: 'Andris', nick: 'Iron Andris', a: '#121212', b: '#d4a32a', stripe: 'twin', num: 1, wb: 'medium', br: 'large', bl: 'sandbag', skill: 0.98, blurb: "Last summer's champion. Hates losing." },
   { id: 'ilze', hat: 'helmet', seed: 8, girl: true, hair: '#d9b36c', name: 'Ilze', nick: 'Lightning', a: '#ffd400', b: '#1f4fbf', stripe: 'chevron', num: 11, wb: 'short', br: 'small', bl: 'light', skill: 0.95, blurb: 'Tiny kart, huge nerve. Takes the inside line.' },
-  { id: 'juris', glasses: true, hat: 'cap', seed: 6, name: 'Juris', nick: 'The Professor', a: '#b9bec4', b: '#0c7c7a', stripe: 'twin', num: 3, wb: 'long', br: 'medium', bl: 'brick', skill: 0.97, blurb: 'Measured his axle twice. Smooth and fast.' },
-  { id: 'inga', hat: 'knit', seed: 9, girl: true, hair: '#a5441c', name: 'Inga', nick: 'Fox', a: '#ff7a1a', b: '#121212', stripe: 'split', num: 5, wb: 'medium', br: 'medium', bl: 'sandbag', skill: 0.93, blurb: 'Knows every crack in the path.' },
-  { id: 'maris', hat: 'cap', seed: 11, name: 'Māris', nick: 'The Brick', a: '#7a1f1f', b: '#e9d8a6', stripe: 'center', num: 22, wb: 'long', br: 'large', bl: 'brick', skill: 0.9, blurb: 'Loaded with bricks. Unstoppable in a straight line.' },
-  { id: 'peteris', hat: 'knit', seed: 12, name: 'Pēteris', nick: 'Little Pēteris', a: '#0f5132', b: '#ffffff', stripe: 'none', num: 9, wb: 'short', br: 'medium', bl: 'light', skill: 0.86, blurb: "Borrowed his brother's kart. Wobbly." },
+  { id: 'juris', top: 'knit', knit: 'zigzag', glasses: true, hat: 'cap', seed: 6, name: 'Juris', nick: 'The Professor', a: '#b9bec4', b: '#0c7c7a', stripe: 'twin', num: 3, wb: 'long', br: 'medium', bl: 'brick', skill: 0.97, blurb: 'Measured his axle twice. Smooth and fast.' },
+  { id: 'inga', top: 'flannel', hat: 'knit', seed: 9, girl: true, hair: '#a5441c', name: 'Inga', nick: 'Fox', a: '#ff7a1a', b: '#121212', stripe: 'split', num: 5, wb: 'medium', br: 'medium', bl: 'sandbag', skill: 0.93, blurb: 'Knows every crack in the path.' },
+  { id: 'maris', top: 'flannel', hat: 'cap', seed: 11, name: 'Māris', nick: 'The Brick', a: '#7a1f1f', b: '#e9d8a6', stripe: 'center', num: 22, wb: 'long', br: 'large', bl: 'brick', skill: 0.9, blurb: 'Loaded with bricks. Unstoppable in a straight line.' },
+  { id: 'peteris', top: 'knit', knit: 'star', hat: 'knit', seed: 12, name: 'Pēteris', nick: 'Little Pēteris', a: '#0f5132', b: '#ffffff', stripe: 'none', num: 9, wb: 'short', br: 'medium', bl: 'light', skill: 0.86, blurb: "Borrowed his brother's kart. Wobbly." },
 ];
 const store = {
   get(k, d) { try { const v = localStorage.getItem('rigaDownhill.' + k); return v ? JSON.parse(v) : d; } catch (e) { return d; } },
@@ -391,7 +391,7 @@ function beginRace() {
   player = makeRacer({ ...cfg }, T, ps[0], ps[1], { name: cfg.name, nick: 'You', isPlayer: true, ai: false });
   player.model = makeKart({ ...cfg, seed: 3, driver: true }); racers.push(player);
   racers.forEach((k, i) => {
-    const kid = makeKid({ a: ['#d9d2c0', '#2b5c9e', '#a8432f', '#3f7d52'][i], b: ['#a02c2c', '#ece6d8', '#ece6d8', '#e2b33a'][i], hat: ['cap', 'none', 'knit', 'cap'][i], seed: 40 + i, girl: i === 1, driver: ['toms', 'liga', 'edgars', 'dace'][i], lite: true, stands: true });
+    const kid = makeKid({ a: ['#d9d2c0', '#2b5c9e', '#a8432f', '#3f7d52'][i], b: ['#a02c2c', '#ece6d8', '#ece6d8', '#e2b33a'][i], hat: ['cap', 'none', 'knit', 'cap'][i], seed: 40 + i, girl: i === 1, driver: ['toms', 'liga', 'edgars', 'dace'][i], top: ['tee', 'knit', 'flannel', 'knit'][i], knit: ['', 'stripes', '', 'star'][i], lite: true, stands: true });
     k.friend = { kid, on: true, v: 0, ph: i * 1.7, x: 0, z: 0, th: k.th, wave: 0, idx: k.idx };
     world.scene.add(k.model.group, kid.group);
   });
