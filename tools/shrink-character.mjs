@@ -7,7 +7,7 @@
 // The clothes are fitted to one body, so everybody wears that one; size, girth (torso and limbs) and head reshape it here.
 // `lite` makes the version for people beside the road, seen from a few metres at best.
 // Needs ffmpeg on the PATH for the textures. Keeps only what the camera can see: no teeth, no facial
-// shape keys, no skin underneath the clothes.
+// shape keys, no skin far underneath the clothes.
 import { readFileSync, writeFileSync, mkdtempSync, rmSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { execFileSync } from 'node:child_process';
@@ -89,8 +89,12 @@ function shirt(list, tris = few(6500, 1400), flat = { sleeves: [.1, .3], collar:
 const strongest = (g, i) => { let b = 0; for (let c = 1; c < 4; c++) if (g.jw[i * 4 + c] > g.jw[i * 4 + b]) b = c; return bone[g.ji[i * 4 + b]]; };
 const v = new THREE.Vector3(), d = new THREE.Vector3(), along = (g, i, a, b) => { d.subVectors(at[b], at[a]); return v.fromArray(g.pos, i * 3).sub(at[a]).dot(d) / d.lengthSq(); };
 const [body] = part('Fitted body');
-const bare = i => { const b = strongest(body, i); if (/^(Head|Neck)$/.test(b) || /Hand|ForeArm/.test(b)) return true; const s = /^(Left|Right)Arm$/.exec(b); if (s) return along(body, i, b, s[1] + 'ForeArm') > .3; if (/Spine2|Shoulder/.test(b)) return body.pos[i * 3 + 1] > at.Neck.y - .075 && Math.abs(body.pos[i * 3]) < .11; return false; };
+const bare = i => { const b = strongest(body, i); if (/^(Head|Neck)$/.test(b) || /Hand|ForeArm/.test(b)) return true; const s = /^(Left|Right)Arm$/.exec(b); if (s) return along(body, i, b, s[1] + 'ForeArm') > .3; if (/Spine|Shoulder/.test(b)) return body.pos[i * 3 + 1] > at.Neck.y - .19 && Math.abs(body.pos[i * 3]) < .15; return false; };
 keepTris(body, (a, b, c) => bare(a) && bare(b) && bare(c));
+// The skin goes on well below every neckline, or you could look down a loose collar into an empty shirt. What the cloth covers is drawn in a little, to stay under it.
+for (let i = 0; i < body.pos.length / 3; i++) if (/Spine|Shoulder/.test(strongest(body, i))) {
+  const k = Math.max(THREE.MathUtils.smoothstep(at.Neck.y - .05 - body.pos[i * 3 + 1], 0, .06), THREE.MathUtils.smoothstep(Math.abs(body.pos[i * 3]), .085, .125)) * .012; for (let c = 0; c < 3; c++) body.pos[i * 3 + c] -= body.nor[i * 3 + c] * k;
+}
 // ---- tops
 const tops = (opts.find(o => o.startsWith('tops='))?.slice(5) || 'tee').split(','), ward = opts.find(o => o.startsWith('wardrobe='))?.slice(9), wear = {};
 const copy = g => ({ ...g, ...Object.fromEntries(['pos', 'nor', 'uv', 'ji', 'jw', 'idx'].map(k => [k, g[k].slice()])) }), only = (list, ...names) => list.filter(g => names.includes(g.mat.name)).map(copy);
@@ -99,17 +103,25 @@ const tee = part('Tour tee'), sleeve = n => /Arm|Hand/.test(n);
 function follow(list, under, gap, loose) {
   const C = .03, cell = new Map(), id = (x, y, z) => (x + 99) * 40000 + (y + 99) * 200 + z + 99, f = x => Math.floor(x / C), n = new THREE.Vector3(), u = new THREE.Vector3();
   for (const g of under) for (let i = 0; i < g.pos.length; i += 3) { const k = id(f(g.pos[i]), f(g.pos[i + 1]), f(g.pos[i + 2])); if (!cell.has(k)) cell.set(k, []); cell.get(k).push([g, i]); }
-  for (const g of list) {
-    const N = g.pos.length / 3, key = i => [0, 1, 2].map(c => Math.round(g.pos[i * 3 + c] * 1e4)).join(), at_ = new Map(), same = new Int32Array(N); for (let i = 0; i < N; i++) { const k = key(i); if (!at_.has(k)) at_.set(k, i); same[i] = at_.get(k); }
-    let D = new Float32Array(N * 3);
-    for (let i = 0; i < N; i++) {
-      if (same[i] !== i) continue; let arm = 0; for (let c = 0; c < 4; c++) if (sleeve(bone[g.ji[i * 4 + c]])) arm += g.jw[i * 4 + c];
-      v.fromArray(g.pos, i * 3); let best = .01, B = null; const R = 3; for (let x = -R; x <= R; x++) for (let y = -R; y <= R; y++) for (let z = -R; z <= R; z++) for (const e of cell.get(id(f(v.x) + x, f(v.y) + y, f(v.z) + z)) || []) { const q = (e[0].pos[e[1]] - v.x) ** 2 + (e[0].pos[e[1] + 1] - v.y) ** 2 + (e[0].pos[e[1] + 2] - v.z) ** 2; if (q < best) { best = q; B = e; } }
-      if (!B) continue; n.fromArray(B[0].nor, B[1]); u.fromArray(B[0].pos, B[1]); const h = v.sub(u).dot(n), t = h < gap ? gap : gap + (h - gap) * loose; n.multiplyScalar((t - h) * Math.max(0, 1 - arm * 1.2)).toArray(D, i * 3);
-    }
-    for (let k = 0; k < 6; k++) { const E = D.slice(), W = new Float32Array(N).fill(1); for (let t = 0; t < g.idx.length; t += 3) for (const [a, b] of [[0, 1], [1, 2], [2, 0]]) { const i = same[g.idx[t + a]], j = same[g.idx[t + b]]; for (let c = 0; c < 3; c++) { E[i * 3 + c] += D[j * 3 + c]; E[j * 3 + c] += D[i * 3 + c]; } W[i]++; W[j]++; } for (let i = 0; i < N; i++) for (let c = 0; c < 3; c++) E[i * 3 + c] /= W[i]; D = E; }
-    for (let i = 0; i < N; i++) for (let c = 0; c < 3; c++) g.pos[i * 3 + c] += D[same[i] * 3 + c];
-  }
+  // The pieces move as one garment, so the seams between them stay shut.
+  const start = []; let N = 0; for (const g of list) { start.push(N); N += g.pos.length / 3; }
+  const same = new Int32Array(N), at_ = new Map(), P = new Float32Array(N * 3); list.forEach((g, q) => P.set(g.pos, start[q] * 3));
+  for (let i = 0; i < N; i++) { const k = [0, 1, 2].map(c => Math.round(P[i * 3 + c] * 2e3)).join(); if (!at_.has(k)) at_.set(k, i); same[i] = at_.get(k); }
+  let D = new Float32Array(N * 3);
+  list.forEach((g, q) => { for (let j = 0; j < g.pos.length / 3; j++) {
+    const i = start[q] + j; if (same[i] !== i) continue; let arm = 0; for (let c = 0; c < 4; c++) if (sleeve(bone[g.ji[j * 4 + c]])) arm += g.jw[j * 4 + c];
+    v.fromArray(P, i * 3); let best = .01, B = null; const R = 3; for (let x = -R; x <= R; x++) for (let y = -R; y <= R; y++) for (let z = -R; z <= R; z++) for (const e of cell.get(id(f(v.x) + x, f(v.y) + y, f(v.z) + z)) || []) { const q = (e[0].pos[e[1]] - v.x) ** 2 + (e[0].pos[e[1] + 1] - v.y) ** 2 + (e[0].pos[e[1] + 2] - v.z) ** 2; if (q < best) { best = q; B = e; } }
+    if (!B) continue; n.fromArray(B[0].nor, B[1]); u.fromArray(B[0].pos, B[1]); const h = v.sub(u).dot(n), t = h < gap ? gap : gap + (h - gap) * loose; n.multiplyScalar((t - h) * Math.max(0, 1 - arm * 1.2)).toArray(D, i * 3);
+  } });
+  for (let k = 0; k < 6; k++) { const E = D.slice(), W = new Float32Array(N).fill(1); list.forEach((g, q) => { for (let t = 0; t < g.idx.length; t += 3) for (const [a, b] of [[0, 1], [1, 2], [2, 0]]) { const i = same[start[q] + g.idx[t + a]], j = same[start[q] + g.idx[t + b]]; for (let c = 0; c < 3; c++) { E[i * 3 + c] += D[j * 3 + c]; E[j * 3 + c] += D[i * 3 + c]; } W[i]++; W[j]++; } }); for (let i = 0; i < N; i++) for (let c = 0; c < 3; c++) E[i * 3 + c] /= W[i]; D = E; }
+  // the neckband isn't sewn on but lies over the edge of the body, so it goes where the cloth under it goes
+  const b = list.findIndex(g => g.mat.name === 'body');
+  list.forEach((g, q) => { for (let j = 0; j < g.pos.length / 3; j++) {
+    const i = start[q] + j; let from = [[same[i], 1]];
+    if (g.mat.name === 'neck') { from = []; for (let e = start[b]; e < start[b] + list[b].pos.length / 3; e++) { const r = (P[e * 3] - P[i * 3]) ** 2 + (P[e * 3 + 1] - P[i * 3 + 1]) ** 2 + (P[e * 3 + 2] - P[i * 3 + 2]) ** 2; from.push([same[e], 1 / (r + 1e-5) ** 2]); } }
+    let w = 0; for (const e of from) w += e[1]; for (const [e, k] of from) for (let c = 0; c < 3; c++) g.pos[j * 3 + c] += D[e * 3 + c] * k / w;
+    if (g.mat.name === 'neck') for (let c = 0; c < 3; c++) g.pos[j * 3 + c] += g.nor[j * 3 + c] * .004; // a little plumper, to cover that edge
+  } });
   return list;
 }
 /** Keeps the top of the jeans inside whatever hangs over it. */
@@ -132,12 +144,19 @@ function collar(ring, cloth) {
   for (let j = 0; j <= N; j++) {
     const t = .012 + .976 * j / N, th = t * Math.PI * 2, [R0, Y0] = rim(t), f = Math.min(t, 1 - t), point = Math.max(0, 1 - f / .13); // 1 at the front edges
     for (let r = 0; r <= ROWS; r++) {
-      const w = r / ROWS, out_ = R0 - .004 + w * (.034 + .012 * point), y = Y0 + .012 * Math.sin(Math.min(1, w * 2.2) * Math.PI) + .004 - w * (.018 + .05 * point); p.set(Math.sin(th) * out_, y, Math.cos(th) * out_ + cz);
-      const k = near(p.x, p.y, p.z); if (r) { q.fromArray(cloth.nor, k); const h = v.copy(p).sub(d.fromArray(cloth.pos, k)).dot(q), least = .007 + .004 * w; if (h < least) p.addScaledVector(q, least - h); }
+      const w = r / ROWS, out_ = R0 - .004 + w * (.034 + .012 * point), y = Y0 + .012 * Math.sin(Math.min(1, w * 2.2) * Math.PI) + .004 - w * (.018 + .05 * point); p.set(Math.sin(th) * out_, y, Math.cos(th) * out_ + cz); const k = near(p.x, p.y, p.z);
       g.pos.push(p.x, p.y, p.z); g.nor.push(0, 1, 0); g.uv.push(j / N * 5, w * .6); const e = k / 3 * 4; for (let c = 0; c < 4; c++) { g.ji.push(cloth.ji[e + c]); g.jw.push(cloth.jw[e + c]); }
       if (j < N && r < ROWS) { const a = j * (ROWS + 1) + r, b = a + ROWS + 1; g.idx.push(a, a + 1, b, a + 1, b + 1, b); }
     }
   }
+  // lift it clear of the shirt: each point needs to go up and out by so much, evened out along the collar so it stays a smooth fold
+  const W = ROWS + 1, C = (N + 1) * W; let need = new Float32Array(C); const dir = i => { const t = .012 + .976 * Math.floor(i / W) / N; return q.set(Math.sin(t * Math.PI * 2) * .6, .8, Math.cos(t * Math.PI * 2) * .6); };
+  for (let i = 0; i < C; i++) {
+    const r = i % W; if (!r) continue; dir(i); const least = .006 + .003 * r / ROWS;
+    for (let e = 0; e < cloth.pos.length; e += 3) { d.fromArray(cloth.pos, e); v.fromArray(g.pos, i * 3).sub(d); const h = v.dot(q); if (h < least && h > -.05 && v.addScaledVector(q, -h).lengthSq() < .009 ** 2) need[i] = Math.max(need[i], least - h); }
+  }
+  for (let k = 0; k < 3; k++) { const E = need.slice(), o = (j, r) => need[Math.max(0, Math.min(N, j)) * W + r]; for (let j = 0; j <= N; j++) for (let r = 1; r < W; r++) E[j * W + r] = Math.max(k ? 0 : need[j * W + r], (o(j - 1, r) + o(j, r) * 2 + o(j + 1, r)) / 4); need = k ? E : E.map((x, i) => Math.max(x, o(Math.floor(i / W) - 1, i % W), o(Math.floor(i / W) + 1, i % W))); }
+  for (let i = 0; i < C; i++) { dir(i).multiplyScalar(need[i]); for (let c = 0; c < 3; c++) g.pos[i * 3 + c] += q.getComponent(c); }
   const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(g.pos, 3)); geo.setIndex(g.idx); geo.computeVertexNormals();
   for (const k of ['pos', 'uv', 'ji', 'jw']) g[k] = Float32Array.from(g[k]); g.nor = Float32Array.from(geo.attributes.normal.array); g.idx = Uint32Array.from(g.idx); return g;
 }
