@@ -142,7 +142,7 @@ export function makeKid(look) {
       const s = new THREE.SphereGeometry(.05, 22, 14), p = s.attributes.position; for (let i = 0; i < p.count; i++) { const z = p.getZ(i), y = p.getY(i); p.setXYZ(i, p.getX(i) * (.82 + z * 1.6), Math.max(y, -.022) * (z > 0 ? .85 : 1.15), z * 2.15); } s.computeVertexNormals();
       return [paint(T4(s, 0, -.385, .042), shoe), paint(T4(new THREE.CylinderGeometry(.046, .047, .018, 24), 0, -.411, .046, 0, 0, 0, V(.95, 1, 2.3)), '#e9e5da'), paint(T4(new THREE.SphereGeometry(.036, 14, 10), 0, -.39, .118, 0, 0, 0, V(1.12, .62, .95)), '#e9e5da'), ...[0, 1, 2].map(i => paint(T4(new THREE.CapsuleGeometry(.0035, .035, 2, 5), 0, -.349 - i * .008, .045 + i * .022, 0, 0, Math.PI / 2), '#f4f2ec'))];
     })()]));
-  const bone = (parent, parts) => { const g = new THREE.Group(); parent.add(g); for (const [geo, mat] of parts) mesh(geo, mat, 0, 0, 0, g); return g; };
+  const bone = (parent, parts) => { const g = new THREE.Group(); g.name = parts[0][0] === thigh || parts[0][0] === shin ? 'leg' : 'arm'; parent.add(g); for (const [geo, mat] of parts) mesh(geo, mat, 0, 0, 0, g); return g; };
   const limbs = {
     aL: [bone(root, [[upper, sleeve], [elbow, m.organic]]), bone(root, [[fore, m.organic]])], aR: [bone(root, [[upper, sleeve], [elbow, m.organic]]), bone(root, [[fore, m.organic]])],
     lL: [bone(root, [[thigh, m.denim], [knee, m.organic]]), bone(root, [[shin, m.organic]])], lR: [bone(root, [[thigh, m.denim], [knee, m.organic]]), bone(root, [[shin, m.organic]])],
@@ -269,7 +269,7 @@ export function makeKart(c) {
   const blob = new THREE.Mesh(once('blobG', () => new THREE.PlaneGeometry(1.15, 1)), once('blobM', () => new THREE.MeshBasicMaterial({ map: blobTex(), transparent: true, depthWrite: false, opacity: .75, polygonOffset: true, polygonOffsetFactor: -6, polygonOffsetUnits: -6 }))); blob.rotation.x = -Math.PI / 2; blob.scale.y = len * 1.2; blob.position.set(0, .012, 0); blob.renderOrder = 2; group.add(blob);
 
   const kid = makeKid(c); kid.group.position.set(0, deckY + .098, seatZ); group.add(kid.group);
-  const hy = deckY + .098, ropes = [0, 1].map(() => mesh(ropeGeometry(), m.rope, 0, 0, 0, group)); ropes.forEach(q => { q.frustumCulled = false; own.push(q.geometry); });
+  const hy = deckY + .098, ropes = [0, 1].map(() => mesh(ropeGeometry(), m.rope, 0, 0, 0, group)); ropes.forEach(q => { q.name = 'rope'; q.frustumCulled = false; own.push(q.geometry); });
   const hL = V(), hR = V(), fL = V(), fR = V(), eL = V(), eR = V(), wl = V(), wr = V(), toe = V(), P = { handL: hL, handR: hR, footL: fL, footR: fR, toe };
   let brake = 0, lean = 0;
   /** del: axle angle; spin: wheel angle; o: {speed, brake, dt, t, bump} */
@@ -277,13 +277,14 @@ export function makeKart(c) {
     const dt = o.dt || 0, t = o.t || 0, sp = Math.min(1, (o.speed || 0) / 14), k = 1 - Math.exp(-dt * 9);
     brake += ((o.brake ? 1 : 0) - brake) * k; lean += (clamp(-del * (1 + sp * 2.2), -.5, .5) - lean) * k;
     front.rotation.y = -del; for (const w of wheels) w.rotation.x = spin;
-    const cs = Math.cos(del), sn = Math.sin(del); eL.set(.33 * cs, r + .045, frontZ + .33 * sn + .02); eR.set(-.33 * cs, r + .045, frontZ - .33 * sn + .02);
+    const cs = Math.cos(del), sn = Math.sin(del); eL.set(.365 * cs, r + .045, frontZ + .365 * sn + .02); eR.set(-.365 * cs, r + .045, frontZ - .365 * sn + .02);
     const j = Math.sin(t * 31) * .003 * sp, pull = clamp(del * 1.1, -.16, .16);
-    hL.set(.1, .27 + j, .25 + pull); hR.set(-.1, .27 - j, .25 - pull);
+    // hands outside the knees, wider still when braking, so the ropes always run clear of the legs
+    const hx = lerp(.235, .43, brake), hyy = lerp(.215, .23, brake), hz = lerp(.27, .24, brake); hL.set(hx, hyy + j, hz + pull); hR.set(-hx, hyy - j, hz - pull);
     // feet steer the axle, or scrape along the ground
     const ax = frontZ - seatZ - .055, g = .43 * brake, sx = Math.sin(t * 40) * .008 * brake;
-    fL.set(lerp(.12, .36, brake), lerp(r + .07 - hy + .09, -hy + .035 + sx, brake), ax - g * .55 + .12 * sn * (1 - brake)); fR.set(-lerp(.12, .36, brake), lerp(r + .07 - hy + .09, -hy + .035 - sx, brake), ax - g * .55 - .12 * sn * (1 - brake));
-    toe.set(0, 1, lerp(.55, .9, brake)); P.kneeOut = lerp(.3, .9, brake);
+    fL.set(lerp(.1, .315, brake), lerp(r + .07 - hy + .09, -hy + .035 + sx, brake), ax - g * .55 + .12 * sn * (1 - brake)); fR.set(-lerp(.1, .315, brake), lerp(r + .07 - hy + .09, -hy + .035 - sx, brake), ax - g * .55 - .12 * sn * (1 - brake));
+    toe.set(0, 1, lerp(.55, .9, brake)); P.kneeOut = lerp(.04, .3, brake);
     P.pitch = -.13 + sp * .1 - brake * .12; P.lean = -lean * .6; P.twist = del * .3; P.look = -del * .9; P.headPitch = .06 - sp * .06 + brake * .06; kid.pose(P);
     wl.copy(hL).add(kid.group.position); wr.copy(hR).add(kid.group.position); sagRope(ropes[0], wl, eL, clamp(.03 - pull * .2, .003, .07)); sagRope(ropes[1], wr, eR, clamp(.03 + pull * .2, .003, .07));
     flagPivot.rotation.set(-.1 - sp * .28 + Math.sin(t * 9) * .02, 0, Math.sin(t * 7.3) * .03 + lean * .1);
