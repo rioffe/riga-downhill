@@ -1,0 +1,128 @@
+// Turns a Humanoit "Game-ready GLB" (tens of MB) into the small assets/kid.glb the game loads.
+//   node tools/shrink-character.mjs <export.glb> <out.glb> <folder with node_modules/{three,meshoptimizer}>
+// Needs ffmpeg on the PATH for the textures. Keeps only what the camera can see: no teeth, no facial
+// shape keys, no skin underneath the clothes.
+import { readFileSync, writeFileSync, mkdtempSync, rmSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { execFileSync } from 'node:child_process';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
+
+const [src, out, deps] = process.argv.slice(2), req = createRequire(resolve(deps, 'x.js'));
+const THREE = await import(pathToFileURL(req.resolve('three')).href.replace('three.cjs', 'three.module.js'));
+const { MeshoptSimplifier: S } = await import(pathToFileURL(req.resolve('meshoptimizer')).href);
+await S.ready;
+
+// ---- read
+const buf = readFileSync(src), jl = buf.readUInt32LE(12), J = JSON.parse(buf.subarray(20, 20 + jl)), bin = buf.subarray(28 + jl);
+const TYPES = { 5120: Int8Array, 5121: Uint8Array, 5122: Int16Array, 5123: Uint16Array, 5125: Uint32Array, 5126: Float32Array }, SIZE = { SCALAR: 1, VEC2: 2, VEC3: 3, VEC4: 4, MAT4: 16 };
+function read(i) {
+  const a = J.accessors[i], v = J.bufferViews[a.bufferView], T = TYPES[a.componentType], n = SIZE[a.type], w = T.BYTES_PER_ELEMENT, stride = v.byteStride || n * w, o = (v.byteOffset || 0) + (a.byteOffset || 0), r = new Float32Array(a.count * n);
+  const k = a.normalized ? { 5121: 255, 5123: 65535, 5120: 127, 5122: 32767 }[a.componentType] : 1, dv = new DataView(bin.buffer, bin.byteOffset), get = { 5120: 'getInt8', 5121: 'getUint8', 5122: 'getInt16', 5123: 'getUint16', 5125: 'getUint32', 5126: 'getFloat32' }[a.componentType];
+  for (let e = 0; e < a.count; e++) for (let c = 0; c < n; c++) r[e * n + c] = dv[get](o + e * stride + c * w, true) / k;
+  return r;
+}
+const world = [], M4 = () => new THREE.Matrix4();
+(function walk(i, p) { const n = J.nodes[i], m = n.matrix ? M4().fromArray(n.matrix) : M4().compose(new THREE.Vector3(...n.translation || [0, 0, 0]), new THREE.Quaternion(...n.rotation || [0, 0, 0, 1]), new THREE.Vector3(...n.scale || [1, 1, 1])); world[i] = p.clone().multiply(m); for (const c of n.children || []) walk(c, world[i]); })(J.scenes[0].nodes[0], M4());
+for (const r of J.scenes[0].nodes.slice(1)) world[r] = M4();
+const joints = J.skins[0].joints, bone = joints.map(i => J.nodes[i].name.replace(/^mixamorig:?/, '')), at = Object.fromEntries(bone.map((b, i) => [b, new THREE.Vector3().setFromMatrixPosition(world[joints[i]])]));
+{ let worst = 0; for (const s of J.skins) { if (s.joints.join() !== joints.join()) throw Error('skins differ'); const ib = read(s.inverseBindMatrices); s.joints.forEach((q, i) => { const m = world[q].clone().multiply(M4().fromArray(ib, i * 16)).elements; for (let k = 0; k < 16; k++) worst = Math.max(worst, Math.abs(m[k] - (k % 5 ? 0 : 1))); }); } console.log('rest pose vs bind pose, largest difference', worst.toFixed(5)); if (worst > .01) throw Error('The export is posed; expected a neutral pose.'); }
+
+/** One primitive as plain arrays, everything skinned to the shared skeleton. */
+function part(meshName, matName) {
+  const node = J.nodes.find(n => n.name === meshName && n.mesh != null), out = [], ni = J.nodes.indexOf(node);
+  for (const p of J.meshes[node.mesh].primitives) {
+    const mat = J.materials[p.material]; if (matName && mat.name !== matName) continue;
+    if ((mat.pbrMetallicRoughness?.baseColorFactor?.[3] ?? 1) === 0) continue; // hidden in the editor
+    const A = p.attributes, g = { mat, pos: read(A.POSITION), nor: read(A.NORMAL), uv: read(A.TEXCOORD_0), col: A.COLOR_0 != null ? read(A.COLOR_0) : null, colN: A.COLOR_0 != null ? SIZE[J.accessors[A.COLOR_0].type] : 0, idx: Uint32Array.from(read(p.indices)) };
+    const n = g.pos.length / 3;
+    if (A.JOINTS_0 != null) { g.ji = read(A.JOINTS_0); g.jw = read(A.WEIGHTS_0); }
+    else { const h = bone.indexOf('Head'), m = world[ni], nm = new THREE.Matrix3().getNormalMatrix(m), v = new THREE.Vector3(); g.ji = new Float32Array(n * 4); g.jw = new Float32Array(n * 4); for (let i = 0; i < n; i++) { v.fromArray(g.pos, i * 3).applyMatrix4(m).toArray(g.pos, i * 3); v.fromArray(g.nor, i * 3).applyMatrix3(nm).normalize().toArray(g.nor, i * 3); g.ji[i * 4] = h; g.jw[i * 4] = 1; } }
+    out.push(g);
+  }
+  return out;
+}
+const vertexColor = (g, k = 1) => { const n = g.pos.length / 3, f = g.mat.pbrMetallicRoughness.baseColorFactor || [1, 1, 1, 1], c = new Float32Array(n * 3); for (let i = 0; i < n; i++) for (let q = 0; q < 3; q++) c[i * 3 + q] = Math.min(1, f[q] * k * (g.col ? g.col[i * g.colN + q] : 1)); g.col = c; g.colN = 3; return g; };
+const keepTris = (g, f) => { const o = []; for (let i = 0; i < g.idx.length; i += 3) if (f(g.idx[i], g.idx[i + 1], g.idx[i + 2])) o.push(g.idx[i], g.idx[i + 1], g.idx[i + 2]); g.idx = Uint32Array.from(o); return g; };
+function compact(g) { // also welds vertices that are identical in every attribute
+  const map = new Map(), n = g.pos.length / 3, to = new Int32Array(n).fill(-1), from = [], q = (a, s, i, k) => { let r = ''; for (let c = 0; c < s; c++) r += Math.round(a[i * s + c] * k) + ','; return r; };
+  g.idx = g.idx.map(i => { if (to[i] < 0) { const key = q(g.pos, 3, i, 1e5) + q(g.nor, 3, i, 60) + q(g.uv, 2, i, 2048) + (g.col ? q(g.col, g.colN, i, 100) : ''); let t = map.get(key); if (t == null) { t = from.length; map.set(key, t); from.push(i); } to[i] = t; } return to[i]; });
+  const pick = (a, s) => { const r = new Float32Array(from.length * s); from.forEach((f, i) => { for (let c = 0; c < s; c++) r[i * s + c] = a[f * s + c]; }); return r; };
+  g.pos = pick(g.pos, 3); g.nor = pick(g.nor, 3); g.uv = pick(g.uv, 2); g.ji = pick(g.ji, 4); g.jw = pick(g.jw, 4); if (g.col) g.col = pick(g.col, g.colN); return g;
+}
+function join_(list) { const r = { idx: [], base: 0 }, keys = ['pos', 'nor', 'uv', 'ji', 'jw', ...(list[0].col ? ['col'] : [])]; for (const k of keys) { r[k] = new Float32Array(list.reduce((s, g) => s + g[k].length, 0)); let o = 0; for (const g of list) { r[k].set(g[k], o); o += g[k].length; } } for (const g of list) { for (const i of g.idx) r.idx.push(i + r.base); r.base += g.pos.length / 3; } r.idx = Uint32Array.from(r.idx); r.colN = list[0].colN; return r; }
+function simplify(g, tris, weights = .5) {
+  compact(g); const before = g.idx.length / 3; if (before <= tris) return g;
+  const n = g.pos.length / 3, at = new Float32Array(n * 5); for (let i = 0; i < n; i++) { at.set(g.nor.subarray(i * 3, i * 3 + 3), i * 5); at.set(g.uv.subarray(i * 2, i * 2 + 2), i * 5 + 3); }
+  const [idx, err] = S.simplifyWithAttributes(g.idx, g.pos, 3, at, 5, [weights, weights, weights, weights, weights], null, tris * 3, .02, []);
+  g.idx = idx; console.log('  simplified', before, '->', idx.length / 3, 'error', err.toFixed(4)); return compact(g);
+}
+const islands = (g, every) => { compact(g); const p = Array.from({ length: g.pos.length / 3 }, (_, i) => i), f = i => { while (p[i] !== i) i = p[i] = p[p[i]]; return i; }; for (let i = 0; i < g.idx.length; i += 3) { p[f(g.idx[i])] = f(g.idx[i + 1]); p[f(g.idx[i + 1])] = f(g.idx[i + 2]); } const id = new Map(); return compact(keepTris(g, a => { const r = f(a); if (!id.has(r)) id.set(r, id.size); return id.get(r) % every === 0; })); };
+
+// The shirt gets the game's own painted texture: u runs around the chest (the number, in the middle, goes on the back), v from hem to collar.
+// Sleeves and hems sample a plain patch and the collar samples the contrast stripe along the texture's top edge.
+function shirt(list) {
+  let lo = 9, hi = -9; for (const g of list) for (let i = 1; i < g.pos.length; i += 3) { lo = Math.min(lo, g.pos[i]); hi = Math.max(hi, g.pos[i]); }
+  const flat = { sleeves: [.1, .3], collar: [.1, .995], trim: [.1, .3] };
+  const g = simplify(join_(list.map(q => { for (let i = 0; i < q.uv.length / 2; i++) { const f = flat[q.mat.name]; q.uv[i * 2] = f ? f[0] : .5; q.uv[i * 2 + 1] = f ? f[1] : .06 + .9 * (q.pos[i * 3 + 1] - lo) / (hi - lo); } return q; })), 6500, .1);
+  const body = i => g.uv[i * 2] > .3, n = g.pos.length / 3; // only front and back are wrapped; done after welding so the seam at the front can be split
+  for (let i = 0; i < n; i++) if (body(i)) g.uv[i * 2] = .5 + Math.atan2(-g.pos[i * 3], at.Spine1.z - g.pos[i * 3 + 2]) / (Math.PI * 2) + 10;
+  const extra = new Map(), src = []; // vertices left of the seam, repeated one turn further on
+  for (let t = 0; t < g.idx.length; t += 3) { const c = [0, 1, 2].map(k => g.idx[t + k]), u = c.map(i => g.uv[i * 2]); if (u.every(x => x > 5) && Math.max(...u) - Math.min(...u) > .5) c.forEach((i, k) => { if (u[k] < 10.5) { if (!extra.has(i)) { extra.set(i, n + src.length); src.push(i); } g.idx[t + k] = extra.get(i); } }); }
+  for (const [k, s] of [['pos', 3], ['nor', 3], ['uv', 2], ['ji', 4], ['jw', 4]]) { const r = new Float32Array((n + src.length) * s); r.set(g[k]); src.forEach((i, j) => { for (let c = 0; c < s; c++) r[(n + j) * s + c] = g[k][i * s + c]; if (k === 'uv') r[(n + j) * s]++; }); g[k] = r; }
+  for (let i = 0; i < g.uv.length; i += 2) if (g.uv[i] > 5) g.uv[i] -= 10; return g;
+}
+
+// ---- skin: head, neck and the arms below the sleeves
+const strongest = (g, i) => { let b = 0; for (let c = 1; c < 4; c++) if (g.jw[i * 4 + c] > g.jw[i * 4 + b]) b = c; return bone[g.ji[i * 4 + b]]; };
+const v = new THREE.Vector3(), d = new THREE.Vector3(), along = (g, i, a, b) => { d.subVectors(at[b], at[a]); return v.fromArray(g.pos, i * 3).sub(at[a]).dot(d) / d.lengthSq(); };
+const [body] = part('Fitted body');
+const bare = i => { const b = strongest(body, i); if (/^(Head|Neck)$/.test(b) || /Hand|ForeArm/.test(b)) return true; const s = /^(Left|Right)Arm$/.exec(b); if (s) return along(body, i, b, s[1] + 'ForeArm') > .3; if (/Spine2|Shoulder/.test(b)) return body.pos[i * 3 + 1] > at.Neck.y - .075 && Math.abs(body.pos[i * 3]) < .11; return false; };
+keepTris(body, (a, b, c) => bare(a) && bare(b) && bare(c));
+const parts = {
+  skin: simplify(body, 15000, .35),
+  eyes: simplify(join_([...part('Right eye'), ...part('Left eye')]), 1500),
+  hair: compact(part('Baked hair cards')[0]),
+  lashes: join_([islands(vertexColor(part('Individual brow hairs')[0]), 2), islands(vertexColor(part('Articulated lashes')[0]), 2)]),
+  jeans: simplify(join_(part('Cargo jeans')), 7000, .1),
+  shoes: simplify(join_(part('Canvas high-tops').map(g => vertexColor(g))), 9000, .1),
+  tee: shirt(part('Tour tee')),
+};
+for (const g of [parts.jeans]) for (let i = 0; i < g.uv.length; i += 2) { const k = i / 2 * 3; g.uv[i] = (Math.atan2(g.pos[k] - Math.sign(g.pos[k]) * .09, g.pos[k + 2]) / Math.PI) * .5; g.uv[i + 1] = g.pos[k + 1]; }
+
+// ---- write, quantised
+const chunks = [], G = { asset: { version: '2.0', generator: 'go_kart shrink-character', copyright: J.asset.copyright }, extensionsUsed: ['KHR_mesh_quantization'], extensionsRequired: ['KHR_mesh_quantization'], scene: 0, scenes: [{ nodes: [0] }], nodes: [], meshes: [], skins: [], accessors: [], bufferViews: [], materials: [], textures: [], images: [], samplers: [{ magFilter: 9729, minFilter: 9987, wrapS: 10497, wrapT: 10497 }] };
+let size = 0; const view = (data, extra = {}) => { const b = Buffer.from(data.buffer, data.byteOffset, data.byteLength), pad = (4 - b.length % 4) % 4; G.bufferViews.push({ buffer: 0, byteOffset: size, byteLength: b.length, ...extra }); chunks.push(b, Buffer.alloc(pad)); size += b.length + pad; return G.bufferViews.length - 1; };
+const acc = (data, type, componentType, count, extra = {}, vx) => { G.accessors.push({ bufferView: view(data, vx), componentType, count, type, ...extra }); return G.accessors.length - 1; };
+const tmp = mkdtempSync(join(tmpdir(), 'kid-'));
+const image = (idx, vf, ext, args = []) => { const im = J.images[J.textures[idx].source], bv = J.bufferViews[im.bufferView], a = join(tmp, 'in.png'), o = join(tmp, 'out.' + ext); const png = bin.subarray(bv.byteOffset || 0, (bv.byteOffset || 0) + bv.byteLength); writeFileSync(a, png.subarray(0, png.lastIndexOf('IEND') + 8)); execFileSync('ffmpeg', ['-v', 'error', '-y', '-i', a, '-frames:v', '1', '-vf', vf, ...args, o]); const data = readFileSync(o); G.images.push({ mimeType: ext === 'jpg' ? 'image/jpeg' : 'image/png', bufferView: view(new Uint8Array(data)) }); G.textures.push({ source: G.images.length - 1, sampler: 0 }); console.log('  texture', ext, (data.length / 1024 | 0) + ' KB'); return { index: G.textures.length - 1 }; };
+const jpg = ['-q:v', '3', '-pix_fmt', 'yuvj444p'], M = J.materials, find = n => M.find(m => m.name === n), base = m => m.pbrMetallicRoughness.baseColorTexture.index;
+const mats = {
+  skin: { pbrMetallicRoughness: { baseColorTexture: image(base(find('Character surface')), 'scale=2048:1024', 'jpg', jpg), metallicFactor: 0, roughnessFactor: .62 }, normalTexture: image(find('Character surface').normalTexture.index, 'scale=1024:512', 'jpg', jpg) },
+  eyes: { pbrMetallicRoughness: { baseColorTexture: image(base(find('Cornea and iris')), 'scale=256:256', 'jpg', jpg), metallicFactor: 0, roughnessFactor: .2 } },
+  hair: { pbrMetallicRoughness: { baseColorTexture: image(base(find('Fitted cards')), 'scale=512:512', 'png'), metallicFactor: 0, roughnessFactor: .7 }, alphaMode: 'MASK', alphaCutoff: .24, doubleSided: true },
+  lashes: { pbrMetallicRoughness: { metallicFactor: 0, roughnessFactor: .8 }, doubleSided: true }, jeans: { pbrMetallicRoughness: { metallicFactor: 0 }, doubleSided: true }, shoes: { pbrMetallicRoughness: { metallicFactor: 0, roughnessFactor: .75 }, doubleSided: true }, tee: { pbrMetallicRoughness: { metallicFactor: 0 }, doubleSided: true },
+};
+rmSync(tmp, { recursive: true });
+// skeleton first; a skinned mesh ignores its own node transform, so quantised positions are undone in the bind matrices
+const idOf = new Map(), addBone = i => { const n = J.nodes[i], k = G.nodes.length, o = { name: n.name.replace(/^mixamorig:?/, '') }; G.nodes.push(o); idOf.set(i, k); for (const q of ['translation', 'rotation']) if (n[q]) o[q] = n[q]; const c = (n.children || []).filter(x => joints.includes(x)).map(addBone); if (c.length) o.children = c; return k; };
+G.nodes.push({ name: 'Kid', children: [] }); G.nodes[0].children.push(addBone(joints[0]));
+const R = 1.7, scale = M4().makeScale(R, R, R), ib = new Float32Array(joints.length * 16); joints.forEach((q, i) => world[q].clone().invert().multiply(scale).toArray(ib, i * 16));
+G.skins.push({ joints: joints.map(i => idOf.get(i)), inverseBindMatrices: acc(ib, 'MAT4', 5126, joints.length) });
+let total = 0;
+for (const [name, g] of Object.entries(parts)) {
+  const n = g.pos.length / 3, p = new Int16Array(n * 4), nn = new Int8Array(n * 4), ji = new Uint8Array(n * 4), jw = new Uint8Array(n * 4), lo = [9e9, 9e9, 9e9], hi = [-9e9, -9e9, -9e9];
+  for (let i = 0; i < n; i++) {
+    for (let c = 0; c < 3; c++) { const q = p[i * 4 + c] = Math.round(g.pos[i * 3 + c] / R * 32767); lo[c] = Math.min(lo[c], q); hi[c] = Math.max(hi[c], q); nn[i * 4 + c] = Math.round(Math.max(-1, Math.min(1, g.nor[i * 3 + c])) * 127); }
+    let s = 0, top = 0; const w = [0, 1, 2, 3].map(c => g.jw[i * 4 + c]), t = w.reduce((a, b) => a + b) || 1; w.forEach((x, c) => { jw[i * 4 + c] = Math.round(x / t * 255); s += jw[i * 4 + c]; if (w[c] > w[top]) top = c; ji[i * 4 + c] = jw[i * 4 + c] ? g.ji[i * 4 + c] : 0; }); jw[i * 4 + top] += 255 - s;
+  }
+  const v4 = { byteStride: 4 }, A = { POSITION: acc(p, 'VEC3', 5122, n, { normalized: true, min: lo, max: hi }, { byteStride: 8 }), NORMAL: acc(nn, 'VEC3', 5120, n, { normalized: true }, v4), TEXCOORD_0: acc(g.uv, 'VEC2', 5126, n), JOINTS_0: acc(ji, 'VEC4', 5121, n), WEIGHTS_0: acc(jw, 'VEC4', 5121, n, { normalized: true }) };
+  if (g.col) { const c = new Uint8Array(n * 4).fill(255); for (let i = 0; i < n; i++) for (let q = 0; q < 3; q++) c[i * 4 + q] = Math.round(Math.max(0, Math.min(1, g.col[i * g.colN + q])) * 255); A.COLOR_0 = acc(c, 'VEC4', 5121, n, { normalized: true }); }
+  const I = n < 65536 ? Uint16Array.from(g.idx) : g.idx; G.materials.push({ name, ...mats[name] });
+  G.meshes.push({ name, primitives: [{ attributes: A, indices: acc(I, 'SCALAR', n < 65536 ? 5123 : 5125, I.length), material: G.materials.length - 1 }] }); G.nodes[0].children.push(G.nodes.length); G.nodes.push({ name, mesh: G.meshes.length - 1, skin: 0 });
+  total += I.length / 3; console.log(name.padEnd(7), I.length / 3, 'triangles', n, 'vertices');
+}
+G.buffers = [{ byteLength: size }]; let js = Buffer.from(JSON.stringify(G)); js = Buffer.concat([js, Buffer.alloc((4 - js.length % 4) % 4, 32)]);
+const head = Buffer.alloc(20); head.write('glTF'); head.writeUInt32LE(2, 4); head.writeUInt32LE(28 + js.length + size, 8); head.writeUInt32LE(js.length, 12); head.write('JSON', 16); const bh = Buffer.alloc(8); bh.writeUInt32LE(size, 0); bh.write('BIN\0', 4);
+writeFileSync(out, Buffer.concat([head, js, bh, ...chunks])); console.log('total', total, 'triangles,', ((28 + js.length + size) / 1048576).toFixed(2), 'MB');

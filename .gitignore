@@ -1,0 +1,4 @@
+# Characters made in Humanoit contain Epic Games material: keep them out of this MIT repository
+*.humanoit
+assets/riga_kid.glb
+assets/kid.glb

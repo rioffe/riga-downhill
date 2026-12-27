@@ -1,0 +1,98 @@
+// The player's driver: a skinned character made in Humanoit, posed with the same targets as the modelled kids.
+// assets/kid.glb is optional. Without it makeDriver returns null and the kart keeps its modelled kid.
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { clone } from 'three/addons/utils/SkeletonUtils.js';
+
+const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z), Q = () => new THREE.Quaternion();
+const PALM = .065, SOLE = .058; // how far the grip sits past the wrist, and the foot target past the ankle
+let source = null, hatHair = null;
+
+export const hasDriver = () => !!source;
+export async function loadDriver() {
+  try { source = (await new GLTFLoader().loadAsync(new URL('../assets/kid.glb', import.meta.url).href)).scene; }
+  catch { console.info('No assets/kid.glb, using the modelled driver.'); }
+}
+
+/** Rotation taking a rest frame (direction, pole) to a posed one. */
+const basis = (dir, pole, q) => {
+  const y = basis.y.copy(dir).normalize(), z = basis.z.copy(pole).addScaledVector(y, -pole.dot(y)).normalize(), x = basis.x.crossVectors(y, z);
+  return q.setFromRotationMatrix(basis.m.makeBasis(x, y, z));
+};
+basis.x = V(); basis.y = V(); basis.z = V(); basis.m = new THREE.Matrix4();
+
+/** Hair pressed flat where a hat covers it. `c` is the hat's centre in the rest pose. */
+function flattened(geo, c) {
+  const g = geo.clone(), p = g.attributes.position, v = V();
+  for (let i = 0; i < p.count; i++) {
+    v.fromBufferAttribute(p, i).sub(c); const r = Math.hypot(v.x / .098, v.y / .112, v.z / .116), k = THREE.MathUtils.smoothstep(v.y, -.045, .0);
+    if (r > 1) v.multiplyScalar(THREE.MathUtils.lerp(1, 1 / r, k)); v.add(c); p.setXYZ(i, v.x, v.y, v.z);
+  }
+  return g;
+}
+
+/** Same interface as makeKid: {group, pose, head, dispose}. Two extras in the pose: `hips` tilts the pelvis, and with
+ *  `sole` (the way the soles face) the feet targets are the ankles, so a foot can be planted on something.
+ *   mats: {shirt, denim}; dress(head) adds the headgear. */
+export function makeDriver(look, mats, dress) {
+  if (!source) return null;
+  const group = new THREE.Group(), model = clone(source), B = {}, rest = {}, at = {}, own = []; group.add(model); model.updateMatrixWorld(true);
+  model.traverse(o => { if (o.isBone || /^(Hips|Spine|Head|Neck)/.test(o.name)) { B[o.name] = o; rest[o.name] = o.getWorldQuaternion(Q()); at[o.name] = o.getWorldPosition(V()); } });
+  const hips = at.Hips.clone(); model.position.sub(hips); // origin at the hips, like the modelled kid
+  const skull = at.Head.clone().add(V(0, .098, .004)), hatted = (look.hat || 'helmet') !== 'none';
+  model.traverse(o => {
+    if (!o.isMesh) return; o.castShadow = o.receiveShadow = true; o.frustumCulled = false;
+    if (o.name === 'tee') o.material = mats.shirt; else if (o.name === 'jeans') o.material = mats.denim;
+    if (o.name === 'eyes' || o.name === 'lashes') o.castShadow = false;
+    if (o.name === 'hair' && hatted) o.geometry = hatHair ||= flattened(o.geometry, skull);
+  });
+  // headgear hangs from the skull, upright in the rest pose
+  const head = new THREE.Group(); head.quaternion.copy(rest.Head).invert(); head.position.copy(skull).sub(at.Head).applyQuaternion(head.quaternion); B.Head.add(head); dress(head);
+
+  // Bones are turned in the driver's own space, parents first.
+  const now = {}, q = Q(), e = new THREE.Euler();
+  const place = (name, parent, world) => { now[name] = (now[name] ||= Q()).copy(world); B[name].quaternion.copy(q.copy(now[parent] || rest[parent] || Q()).invert()).multiply(world); };
+  const turn = (name, parent, by) => place(name, parent, turn.q.copy(by).multiply(rest[name])); turn.q = Q();
+  const len = (a, b) => at[a].distanceTo(at[b]), LIMB = {};
+  for (const [k, S] of [['L', 'Left'], ['R', 'Right']]) {
+    const dir = (a, b) => at[b].clone().sub(at[a]).normalize(), inv = (d, p) => basis(d, p, Q()).invert(), back = V(0, 0, -1), fwd = V(0, 0, 1);
+    LIMB[k] = {
+      arm: [S + 'Arm', S + 'ForeArm', S + 'Hand'], leg: [S + 'UpLeg', S + 'Leg', S + 'Foot'], shoulder: S + 'Shoulder',
+      a1: len(S + 'Arm', S + 'ForeArm'), a2: len(S + 'ForeArm', S + 'Hand') + PALM, l1: len(S + 'UpLeg', S + 'Leg'), l2: len(S + 'Leg', S + 'Foot'),
+      A1: inv(dir(S + 'Arm', S + 'ForeArm'), back), A2: inv(dir(S + 'ForeArm', S + 'Hand'), back), L1: inv(dir(S + 'UpLeg', S + 'Leg'), fwd), L2: inv(dir(S + 'Leg', S + 'Foot'), fwd), F: inv(V(0, -1, 0), fwd),
+      armOff: at[S + 'Arm'].clone().sub(at[S + 'Shoulder']), shOff: at[S + 'Shoulder'].clone().sub(at.Spine2), hip: at[S + 'UpLeg'].clone().sub(hips),
+    };
+    // fingers closed round the rope; remember where it runs through the fist, from the hand's own point of view
+    for (const f of ['Index', 'Middle', 'Ring', 'Pinky']) for (const i of [1, 2, 3]) B[`${S}Hand${f}${i}`]?.quaternion.multiply(Q().setFromAxisAngle(V(0, 0, 1), i === 1 ? 1.0 : 1.15));
+    B[`${S}HandThumb2`]?.quaternion.multiply(Q().setFromAxisAngle(V(0, 0, 1), .5));
+    const hand = B[S + 'Hand'], l = LIMB[k], inRest = v => v.applyQuaternion(rest[S + 'Hand']), knuckle = f => at[`${S}Hand${f}1`]; hand.updateWorldMatrix(true, true);
+    l.grip = V(); for (const f of ['Middle', 'Ring']) for (const i of [1, 3]) l.grip.add(hand.worldToLocal(B[`${S}Hand${f}${i}`].getWorldPosition(V()))); inRest(l.grip.multiplyScalar(.25));
+    l.across = knuckle('Pinky').clone().sub(knuckle('Index')).normalize(); l.H = inv(dir(S + 'Hand', S + 'HandMiddle1'), l.across);
+  }
+  const d = V(), pv = V(), j = V(), up = V(), lo = V(), R1 = Q(), R2 = Q(), R3 = Q(), sh = V(), bend = Q(), full = Q(), tilt = Q(), hip = V(), t = V();
+  const solve = (a, b, l1, l2, pole) => { // leaves the two bone directions in up and lo, and the joint's side in pv
+    d.subVectors(b, a); const n = THREE.MathUtils.clamp(d.length(), .05, l1 + l2 - .002); d.normalize();
+    const u = (l1 * l1 - l2 * l2 + n * n) / (2 * n), h = Math.sqrt(Math.max(0, l1 * l1 - u * u)); pv.copy(pole).addScaledVector(d, -pole.dot(d)).normalize();
+    j.copy(a).addScaledVector(d, u).addScaledVector(pv, h); up.subVectors(j, a); lo.copy(a).addScaledVector(d, n).sub(j);
+  };
+  const SP = ['Spine', 'Spine1', 'Spine2'], spOff = [at.Spine.clone().sub(hips), at.Spine1.clone().sub(at.Spine), at.Spine2.clone().sub(at.Spine1)], pole = V(), front = V(0, 1, .25), down = V(0, -.6, 0);
+  function pose(p) {
+    full.setFromEuler(e.set(p.pitch || 0, p.twist || 0, p.lean || 0)); tilt.setFromEuler(e.set(p.hips || 0, 0, 0)); turn('Hips', '', tilt);
+    sh.set(0, 0, 0); SP.forEach((n, i) => { t.copy(spOff[i]).applyQuaternion(i ? bend : tilt); sh.add(t); bend.copy(tilt).slerp(full, (i + 1) / 3); turn(n, i ? SP[i - 1] : 'Hips', bend); });
+    const chest = pose.c.copy(sh);
+    R1.setFromEuler(e.set(p.headPitch ?? -(p.pitch || 0) * .8, p.look || 0, -(p.lean || 0) * .8)); R1.premultiply(full); R2.copy(full).slerp(R1, .4); turn('Neck', 'Spine2', R2); turn('Head', 'Neck', R1);
+    for (const [k, s] of [['L', 1], ['R', -1]]) {
+      const l = LIMB[k]; turn(l.shoulder, 'Spine2', full); sh.copy(l.shOff).add(l.armOff).applyQuaternion(full).add(chest);
+      solve(sh, p['hand' + k], l.a1, l.a2, pole.set(s * .8, -1, -.35));
+      turn(l.arm[0], l.shoulder, basis(up, pv, R1).multiply(l.A1)); basis(lo, pv, R2).multiply(l.A2);
+      if (p['rope' + k]) { // roll the fist so the rope comes in under the little finger and leaves by the thumb; the forearm shares the roll
+        basis(lo, t.copy(p['rope' + k]).add(down), R3).multiply(l.H); lo.normalize(); t.set(0, 0, -1).applyQuaternion(R3).addScaledVector(pv, 1); basis(lo, t, R2).multiply(l.A2); turn(l.arm[1], l.arm[0], R2); turn(l.arm[2], l.arm[1], R3);
+        p['grip' + k].copy(l.grip).applyQuaternion(R3).add(t.copy(sh).add(up)).addScaledVector(lo, l.a2 - PALM); p['ax' + k].copy(l.across).applyQuaternion(R3);
+      } else { turn(l.arm[1], l.arm[0], R2); turn(l.arm[2], l.arm[1], R2); }
+      solve(hip.copy(l.hip).applyQuaternion(tilt), p['foot' + k], l.l1, p.sole ? l.l2 : l.l2 + SOLE, pole.set(s * (p.kneeOut ?? .25), p.kneeUp ?? 1, p.kneeFwd ?? .2));
+      turn(l.leg[0], 'Hips', basis(up, pv, R1).multiply(l.L1)); turn(l.leg[1], l.leg[0], basis(lo, pv, R2).multiply(l.L2)); turn(l.leg[2], l.leg[1], basis(p.sole || lo, p.toe || front, R3).multiply(l.F));
+    }
+  }
+  pose.c = V();
+  return { group, pose, head, seated: true, dispose() { model.traverse(o => o.skeleton?.dispose()); for (const x of own) x.dispose(); } };
+}

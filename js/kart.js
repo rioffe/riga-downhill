@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { kartStats, clamp, lerp, mulberry32 } from './sim.js';
 import { tex, canvasTex, tiled, pbr } from './assets.js';
+import { makeDriver, hasDriver } from './driver.js';
 
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 const R = Math.random;
@@ -20,6 +21,7 @@ export function materials() {
     rope: std({ roughness: 1, map: canvasTex(32, 32, (g, w, h) => { g.fillStyle = '#c9b27c'; g.fillRect(0, 0, w, h); g.strokeStyle = '#7d6638'; g.lineWidth = 5; for (let i = -32; i < 64; i += 16) { g.beginPath(); g.moveTo(i, 32); g.lineTo(i + 32, 0); g.stroke(); } }, true) }),
     hessian: pbr('hessian_230', 2, 2, { side: THREE.DoubleSide }),
     denim: std({ map: tiled(tex.denim_fabric.diff, 3), normalMap: tiled(tex.denim_fabric.nor, 3), roughness: .95 }),
+    jeans: std({ map: tiled(tex.denim_fabric.diff, 3), normalMap: tiled(tex.denim_fabric.nor, 3), color: 0x9fb0d0, roughness: .95, side: THREE.DoubleSide }),
     brick: pbr('red_brick_03', .5, .12),
     organic: std({ vertexColors: true, roughness: .58, envMapIntensity: 1.5 }),
     cloth: null,
@@ -97,18 +99,7 @@ function shirtTexture(a, b, num) {
   });
 }
 
-/** look: {a, b, num, hat, seed, girl}. Origin at the hips; `pose` places hands and feet in the kid's own space. */
-export function makeKid(look) {
-  const m = materials(), rnd = mulberry32((look.seed || 1) * 331), skin = SKIN[rnd() * 3 | 0], hair = look.hair || HAIR[rnd() * HAIR.length | 0], own = [];
-  const mine = x => (own.push(x), x), root = new THREE.Group(), torso = new THREE.Group(), head = new THREE.Group();
-  root.add(torso); head.position.set(0, .505, -.005); torso.add(head);
-  const knit = { normalMap: tiled(tex.hessian_230.nor, 5, 5), normalScale: new THREE.Vector2(.35, .35), roughness: .95 };
-  const shirt = mine(new THREE.MeshStandardMaterial({ map: shirtTexture(look.a, look.b, look.num), ...knit })), sleeve = mine(new THREE.MeshStandardMaterial({ color: look.a, ...knit }));
-  const trim = mine(new THREE.MeshPhysicalMaterial({ color: look.b, roughness: .38, clearcoat: .6, clearcoatRoughness: .25 }));
-  mesh(once('torso', () => loft(ease([[-.05, .0005, .0005], [-.045, .10, .08], [.02, .125, .092], [.12, .118, .083, .006], [.22, .135, .09, .008], [.30, .148, .086, .002], [.345, .125, .07, -.004], [.375, .068, .054, -.006], [.392, .05, .046, -.006], [.388, .001, .001, -.006]]), 28)), shirt, 0, 0, 0, torso);
-  mesh(once('pelvis', () => loft(ease([[-.085, .0005, .0005], [-.08, .1, .085], [-.02, .132, .1], [.035, .126, .094], [.045, .12, .088], [.046, .001, .001]]), 24)), m.denim, 0, 0, 0, root);
-  mesh(once(`head${skin}${hair}${!!look.girl}`, () => headGeometry(skin, hair, look.girl)), m.organic, 0, 0, 0, head);
-  // headgear
+function headgear(look, head, { m, mine, knit, sleeve, trim }) {
   const hat = look.hat || 'helmet';
   if (hat === 'helmet') { // open-face scooter helmet with goggles pushed up
     const g = once('helmet', () => { const s = new THREE.SphereGeometry(.128, 40, 24, 0, Math.PI * 2, 0, Math.PI * .62), p = s.attributes.position; for (let i = 0; i < p.count; i++) { const z = p.getZ(i), y = p.getY(i), open = clamp((z - .02) / .06, 0, 1) * clamp((.05 - y) / .05, 0, 1); p.setXYZ(i, p.getX(i) * .97, lerp(y, .048, open), z * 1.04 - .006 - open * .004); } s.computeVertexNormals(); return s; });
@@ -127,6 +118,25 @@ export function makeKid(look) {
     mesh(once('brimroll', () => T4(new THREE.TorusGeometry(.115, .014, 10, 36), 0, .028, -.003, Math.PI / 2 - .08, 0, 0)), trim, 0, 0, 0, head);
     mesh(once('pom', () => { const g = new THREE.IcosahedronGeometry(.034, 3), p = g.attributes.position; for (let i = 0; i < p.count; i++) { const s = .85 + .3 * Math.abs(Math.sin(i * 12.9)); p.setXYZ(i, p.getX(i) * s, p.getY(i) * s, p.getZ(i) * s); } g.computeVertexNormals(); return g; }), trim, 0, .165, -.012, head);
   }
+}
+
+/** look: {a, b, num, hat, seed, girl, driver}. Origin at the hips; `pose` places hands and feet in the kid's own space. */
+export function makeKid(look) {
+  const m = materials(), rnd = mulberry32((look.seed || 1) * 331), skin = SKIN[rnd() * 3 | 0], hair = look.hair || HAIR[rnd() * HAIR.length | 0], own = [];
+  const mine = x => (own.push(x), x), root = new THREE.Group(), torso = new THREE.Group(), head = new THREE.Group();
+  root.add(torso); head.position.set(0, .505, -.005); torso.add(head);
+  const knit = { normalMap: tiled(tex.hessian_230.nor, 5, 5), normalScale: new THREE.Vector2(.35, .35), roughness: .95 };
+  const shirt = mine(new THREE.MeshStandardMaterial({ map: shirtTexture(look.a, look.b, look.num), ...knit })), sleeve = mine(new THREE.MeshStandardMaterial({ color: look.a, ...knit }));
+  const trim = mine(new THREE.MeshPhysicalMaterial({ color: look.b, roughness: .38, clearcoat: .6, clearcoatRoughness: .25 }));
+  if (look.driver) {
+    shirt.side = THREE.DoubleSide;
+    const d = makeDriver(look, { shirt, denim: m.jeans }, h => { h.scale.setScalar(1.04); headgear(look, h, { m, mine, knit, sleeve, trim }); });
+    if (d) return { ...d, dispose() { d.dispose(); for (const x of own) { x.map?.dispose(); x.normalMap?.dispose(); x.dispose(); } } };
+  }
+  mesh(once('torso', () => loft(ease([[-.05, .0005, .0005], [-.045, .10, .08], [.02, .125, .092], [.12, .118, .083, .006], [.22, .135, .09, .008], [.30, .148, .086, .002], [.345, .125, .07, -.004], [.375, .068, .054, -.006], [.392, .05, .046, -.006], [.388, .001, .001, -.006]]), 28)), shirt, 0, 0, 0, torso);
+  mesh(once('pelvis', () => loft(ease([[-.085, .0005, .0005], [-.08, .1, .085], [-.02, .132, .1], [.035, .126, .094], [.045, .12, .088], [.046, .001, .001]]), 24)), m.denim, 0, 0, 0, root);
+  mesh(once(`head${skin}${hair}${!!look.girl}`, () => headGeometry(skin, hair, look.girl)), m.organic, 0, 0, 0, head);
+  headgear(look, head, { m, mine, knit, sleeve, trim });
   // limbs, each bone modelled along -Y from its joint
   const upper = once('uarm', () => loft(ease([[.03, .0005, .0005], [.025, .036, .036], [-.02, .05, .05], [-.09, .047, .047], [-.15, .052, .052], [-.152, .036, .036], [-.14, .002, .002]]), 16));
   const elbow = once(`elbow${skin}`, () => paint(loft(ease([[-.11, .0005, .0005], [-.12, .034, .034], [-.2, .031, .031], [-UARM, .029, .029], [-UARM - .028, .0005, .0005]]), 14), skin));
@@ -147,13 +157,13 @@ export function makeKid(look) {
     aL: [bone(root, [[upper, sleeve], [elbow, m.organic]]), bone(root, [[fore, m.organic]])], aR: [bone(root, [[upper, sleeve], [elbow, m.organic]]), bone(root, [[fore, m.organic]])],
     lL: [bone(root, [[thigh, m.denim], [knee, m.organic]]), bone(root, [[shin, m.organic]])], lR: [bone(root, [[thigh, m.denim], [knee, m.organic]]), bone(root, [[shin, m.organic]])],
   };
-  const d = V(), j = V(), pv = V(), y = V(), x = V(), z = V(), mt = new THREE.Matrix4(), sh = V();
+  const d = V(), j = V(), pv = V(), y = V(), x = V(), z = V(), mt = new THREE.Matrix4(), sh = V(), end = V();
   const aim = (g, from, to, front) => { g.position.copy(from); y.subVectors(from, to).normalize(); z.copy(front).addScaledVector(y, -front.dot(y)).normalize(); x.crossVectors(y, z); g.quaternion.setFromRotationMatrix(mt.makeBasis(x, y, z)); };
   const solve = ([A, B], a, b, l1, l2, pole, front) => {
     d.subVectors(b, a); const len = clamp(d.length(), .05, l1 + l2 - .002); d.normalize();
     const u = (l1 * l1 - l2 * l2 + len * len) / (2 * len), h = Math.sqrt(Math.max(0, l1 * l1 - u * u));
     pv.copy(pole).addScaledVector(d, -pole.dot(d)).normalize(); j.copy(a).addScaledVector(d, u).addScaledVector(pv, h);
-    const end = a.clone().addScaledVector(d, len); aim(A, a, j, front); aim(B, j, end, front);
+    end.copy(a).addScaledVector(d, len); aim(A, a, j, front); aim(B, j, end, front);
   };
   const hip = V(), pA = V(), front = V();
   function pose(p) {
@@ -162,6 +172,7 @@ export function makeKid(look) {
     for (const [k, s] of [['L', 1], ['R', -1]]) {
       sh.set(s * .142, .318, 0).applyMatrix4(torso.matrix);
       solve(limbs['a' + k], sh, p['hand' + k], UARM, FARM, pA.set(s * .8, -1, -.35), front.set(0, .3, 1));
+      if (p['grip' + k]) { p['grip' + k].copy(end); p['ax' + k].copy(p['rope' + k]); }
       hip.set(s * .07, -.02, .0);
       solve(limbs['l' + k], hip, p['foot' + k], THIGH, SHIN, pA.set(s * (p.kneeOut ?? .25), p.kneeUp ?? 1, p.kneeFwd ?? .2), p.toe || front.set(0, 1, .25));
     }
@@ -208,16 +219,39 @@ function noseTexture(c) {
   return canvasTex(256, 256, (g, w, h) => { g.drawImage(tex.plywood.diff.image, 0, 0, w, h); strokes(g, 6, 6, w - 12, h - 12, c.a); if (c.stripe !== 'none') strokes(g, w / 2 - 22, 6, 44, h - 12, c.b); g.save(); g.translate(w / 2, h / 2 + 6); g.rotate(Math.PI); roundel(g, 0, 0, 58, c.num); g.restore(); scuffs(g, w, h, 40); });
 }
 const _a = V(), _b = V(), _c = V();
-function ropeGeometry() { const g = new THREE.CylinderGeometry(.0075, .0075, 1, 7, 12, true); g.attributes.uv.array.forEach((v, i, a) => { if (i & 1) a[i] = v * 14; }); return g; }
-function sagRope(m, a, b, sag) { // bends a cylinder along a slack curve
-  const p = m.geometry.attributes.position, n = 13, s = 8, q = m.userData.ring ||= Array.from({ length: s }, (_, j) => [Math.cos(j / 7 * 6.283) * .0075, Math.sin(j / 7 * 6.283) * .0075]);
-  _a.subVectors(b, a).normalize(); _b.set(-_a.z, 0, _a.x).normalize(); _c.crossVectors(_a, _b);
-  for (let i = 0; i < n; i++) { const t = i / (n - 1), y = Math.sin(t * Math.PI) * sag; for (let j = 0; j < s; j++) { const [u, v] = q[j]; p.setXYZ(i * s + j, lerp(a.x, b.x, t) + _b.x * u + _c.x * v, lerp(a.y, b.y, t) - y + _b.y * u + _c.y * v, lerp(a.z, b.z, t) + _b.z * u + _c.z * v); } }
-  p.needsUpdate = true; m.geometry.computeVertexNormals();
+// A steering rope: tied to the axle, up to the fist, through it, and a short tail hanging out past the thumb.
+const SPAN = 14, HOLD = 3, TAIL = 9, RINGS = SPAN + HOLD + TAIL, SIDES = 7, ROPE_R = .0075;
+function ropeGeometry() {
+  const g = new THREE.BufferGeometry(), n = RINGS * (SIDES + 1), uv = new Float32Array(n * 2), idx = [];
+  for (let i = 0; i < RINGS; i++) for (let j = 0; j <= SIDES; j++) {
+    const o = i * (SIDES + 1) + j; uv[o * 2] = j / SIDES; uv[o * 2 + 1] = i < SPAN ? i : SPAN + (i - SPAN) * .7;
+    if (i < RINGS - 1 && j < SIDES) idx.push(o, o + 1, o + SIDES + 1, o + 1, o + SIDES + 2, o + SIDES + 1);
+  }
+  g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(n * 3), 3)); g.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(n * 3), 3)); g.setAttribute('uv', new THREE.BufferAttribute(uv, 2)); g.setIndex(idx); return g;
+}
+const ropePts = Array.from({ length: RINGS }, () => V());
+/** e: knot on the axle, h: middle of the fist, ax: unit vector through the fist towards the axle side, sag: dip in the middle, end: where the tail hangs to. */
+function layRope(m, e, h, ax, sag, end) {
+  const P = ropePts, half = .034;
+  _a.copy(h).addScaledVector(ax, half); _b.copy(h).addScaledVector(ax, -half); _c.copy(_b).addScaledVector(ax, -.035);
+  for (let i = 0; i < SPAN; i++) { const t = i / (SPAN - 1); P[i].lerpVectors(e, _a, t).y -= 4 * t * (1 - t) * sag; }
+  for (let i = 0; i < HOLD; i++) P[SPAN + i].lerpVectors(_a, _b, (i + 1) / HOLD);
+  for (let i = 1; i <= TAIL; i++) { const t = i / TAIL, u = 1 - t; P[SPAN + HOLD + i - 1].set(0, 0, 0).addScaledVector(_b, u * u).addScaledVector(_c, 2 * u * t).addScaledVector(end, t * t); }
+  const p = m.geometry.attributes.position, q = m.geometry.attributes.normal; _b.set(1, 0, 0);
+  for (let i = 0; i < RINGS; i++) {
+    _a.subVectors(P[Math.min(i + 1, RINGS - 1)], P[Math.max(i - 1, 0)]).normalize(); _b.addScaledVector(_a, -_a.dot(_b)).normalize(); _c.crossVectors(_a, _b); // the frame is carried along, so the rope never twists
+    for (let j = 0; j <= SIDES; j++) { const w = j / SIDES * Math.PI * 2, c = Math.cos(w), d = Math.sin(w), x = _b.x * c + _c.x * d, y = _b.y * c + _c.y * d, z = _b.z * c + _c.z * d, o = i * (SIDES + 1) + j; q.setXYZ(o, x, y, z); p.setXYZ(o, P[i].x + x * ROPE_R, P[i].y + y * ROPE_R, P[i].z + z * ROPE_R); }
+  }
+  p.needsUpdate = q.needsUpdate = true;
 }
 const blobTex = () => once('blob', () => canvasTex(128, 128, (g, w) => { const r = g.createRadialGradient(w / 2, w / 2, 0, w / 2, w / 2, w / 2); r.addColorStop(0, 'rgba(0,0,0,.8)'); r.addColorStop(.5, 'rgba(0,0,0,.5)'); r.addColorStop(1, 'rgba(0,0,0,0)'); g.fillStyle = r; g.fillRect(0, 0, w, w); }));
 
-/** c: {a, b, stripe, num, wb, br, bl, hat, girl, seed} */
+// How the skinned driver sits, in metres and radians: hips to front axle, hips forward of and above the usual seat point,
+// recline (a touch more than the backrest, so the shoulders press into it), slope of the soles, ankle above the sole and in front of the heel.
+const KNOT = { x: .3, y: .052, z: .012 }; // where the ropes are tied, from the middle of the front axle
+const SEAT = { reach: .66, z: -.022, y: .016, back: -.26, sole: .3, ankle: .088, heel: .053 };
+
+/** c: {a, b, stripe, num, wb, br, bl, hat, girl, seed, driver} */
 export function makeKart(c) {
   const m = materials(), st = kartStats(c), L = st.L, r = st.wheelR, group = new THREE.Group(), own = [], mine = x => (own.push(x), x);
   const lacquer = (map, o = {}) => mine(new THREE.MeshPhysicalMaterial({ map, normalMap: tex.plywood.nor, normalScale: new THREE.Vector2(.5, .5), roughness: .5, clearcoat: .45, clearcoatRoughness: .3, ...o }));
@@ -248,7 +282,8 @@ export function makeKart(c) {
   };
   axle(rearZ); const front = axle(frontZ);
   mesh(cyl(.02, .02, .008, 20), m.steel, 0, .096, 0, front); mesh(cyl(.0125, .0125, .02, 6), m.steel, 0, .106, 0, front); // king-pin
-  const seatZ = Math.max(rearZ + .06, frontZ - .74), backZ = seatZ - .165;
+  // the skinned driver sits where his back meets the backrest and his soles meet the board under the nose plate
+  const sits = c.driver && hasDriver(), restZ = frontZ + .07, seatZ = Math.max(rearZ + .06, frontZ - (sits ? SEAT.reach : .74)), backZ = seatZ - .165;
   const backT = lacquer(plateTexture(c)), back = mesh(once('back', () => { const s = new THREE.Shape(); s.moveTo(-.23, -.17); s.lineTo(.23, -.17); s.lineTo(.23, .11); s.quadraticCurveTo(.23, .17, .17, .18); s.lineTo(-.17, .18); s.quadraticCurveTo(-.23, .17, -.23, .11); s.closePath(); const g = new THREE.ExtrudeGeometry(s, { depth: .016, bevelEnabled: true, bevelSize: .002, bevelThickness: .002, bevelSegments: 1 }), p = g.attributes.position, uv = g.attributes.uv; for (let i = 0; i < g.groups[0].count; i++) uv.setXY(i, .5 - p.getX(i) / .46, (p.getY(i) + .17) / .35); return g; }), [backT, m.plyEdge], 0, deckY + .185, backZ - .02, group); back.rotation.x = -.2;
   for (const x of [-.17, .17]) { const b = mesh(rbox(.03, .24, .03), m.beam, x, deckY + .09, backZ - .09, group); b.rotation.x = .62; }
   // side rails and painted nose plate
@@ -268,25 +303,45 @@ export function makeKart(c) {
   // soft contact shadow
   const blob = new THREE.Mesh(once('blobG', () => new THREE.PlaneGeometry(1.15, 1)), once('blobM', () => new THREE.MeshBasicMaterial({ map: blobTex(), transparent: true, depthWrite: false, opacity: .75, polygonOffset: true, polygonOffsetFactor: -6, polygonOffsetUnits: -6 }))); blob.rotation.x = -Math.PI / 2; blob.scale.y = len * 1.2; blob.position.set(0, .012, 0); blob.renderOrder = 2; group.add(blob);
 
-  const kid = makeKid(c); kid.group.position.set(0, deckY + .098, seatZ); group.add(kid.group);
-  const hy = deckY + .098, ropes = [0, 1].map(() => mesh(ropeGeometry(), m.rope, 0, 0, 0, group)); ropes.forEach(q => { q.name = 'rope'; q.frustumCulled = false; own.push(q.geometry); });
-  const hL = V(), hR = V(), fL = V(), fR = V(), eL = V(), eR = V(), wl = V(), wr = V(), toe = V(), P = { handL: hL, handR: hR, footL: fL, footR: fR, toe };
+  const kid = makeKid(c); kid.group.position.set(0, deckY + .098 + (sits ? SEAT.y : 0), seatZ + (sits ? SEAT.z : 0)); group.add(kid.group);
+  const hy = kid.group.position.y, ropes = [0, 1].map(() => mesh(ropeGeometry(), m.rope, 0, 0, 0, group)); ropes.forEach(q => { q.name = 'rope'; q.frustumCulled = false; own.push(q.geometry); });
+  const knot = once('knot', () => new THREE.SphereGeometry(.0135, 10, 8).scale(1, .85, 1)), ends = ropes.map(() => mesh(knot, m.rope, 0, 0, 0, group)); // the tails end in a knot
+  for (const x of [-KNOT.x, KNOT.x]) { mesh(knot, m.rope, x, KNOT.y, KNOT.z, front); for (const d of [-.006, .006]) mesh(once('lash', () => new THREE.TorusGeometry(.038, .0065, 6, 20).rotateY(Math.PI / 2).scale(1, .85, 1.12)), m.rope, x + d, .014, 0, front); }
+  const hL = V(), hR = V(), fL = V(), fR = V(), eL = V(), eR = V(), wl = V(), wr = V(), toe = V(), sole = V(), P = { handL: hL, handR: hR, footL: fL, footR: fR, toe, ropeL: V(), ropeR: V(), gripL: V(), gripR: V(), axL: V(), axR: V() };
   let brake = 0, lean = 0;
+  // back flat on the backrest, heels on the deck and soles against the front board, until he drags his feet to brake
+  function sit(del, sx) {
+    const a = lerp(SEAT.sole, 1.4, brake), ca = Math.cos(a), sa = Math.sin(a), kz = kid.group.position.z, edge = .125, deck = .01;
+    toe.set(0, ca, sa); sole.set(0, -sa, ca); P.sole = sole;
+    const heelY = deckY + deck, heelZ = restZ - (edge - deck) * Math.tan(SEAT.sole), up = SEAT.heel, off = SEAT.ankle;
+    const y0 = heelY + ca * up + sa * off, z0 = heelZ + sa * up - ca * off, y1 = .01 + ca * up + sa * off, z1 = kz + .5;
+    for (const [f, s] of [[fL, 1], [fR, -1]]) f.set(s * lerp(.085, .36, brake), lerp(y0, y1 + s * sx, brake) - hy + Math.sin(brake * Math.PI) * .1, lerp(z0, z1, brake) - kz);
+    P.kneeOut = lerp(.12, .3, brake); P.hips = P.pitch = SEAT.back; P.twist = -del * .15; P.lean = -lean * .25; P.headPitch = -SEAT.back + .04;
+  }
   /** del: axle angle; spin: wheel angle; o: {speed, brake, dt, t, bump} */
   function update(del, spin, o = {}) {
     const dt = o.dt || 0, t = o.t || 0, sp = Math.min(1, (o.speed || 0) / 14), k = 1 - Math.exp(-dt * 9);
     brake += ((o.brake ? 1 : 0) - brake) * k; lean += (clamp(-del * (1 + sp * 2.2), -.5, .5) - lean) * k;
     front.rotation.y = -del; for (const w of wheels) w.rotation.x = spin;
-    const cs = Math.cos(del), sn = Math.sin(del); eL.set(.365 * cs, r + .045, frontZ + .365 * sn + .02); eR.set(-.365 * cs, r + .045, frontZ - .365 * sn + .02);
-    const j = Math.sin(t * 31) * .003 * sp, pull = clamp(del * 1.1, -.16, .16);
-    // hands outside the knees, wider still when braking, so the ropes always run clear of the legs
-    const hx = lerp(.235, .43, brake), hyy = lerp(.215, .23, brake), hz = lerp(.27, .24, brake); hL.set(hx, hyy + j, hz + pull); hR.set(-hx, hyy - j, hz - pull);
+    const cs = Math.cos(del), sn = Math.sin(del); for (const [e, x] of [[eL, KNOT.x], [eR, -KNOT.x]]) e.set(x * cs - KNOT.z * sn, r + KNOT.y, frontZ + x * sn + KNOT.z * cs);
+    const j = Math.sin(t * 31) * .003 * sp;
+    // Hands outside the knees, wider still when braking, so the ropes run clear of the legs. A rope can't stretch: each hand
+    // stays one rope's length from its end of the axle, and the one giving way lets a little slack in.
+    const hx = lerp(.25, .45, brake), hyy = lerp(.215, .23, brake), hz = lerp(sits ? .21 : .25, .2, brake), kp = kid.group.position;
+    const dx = hx - KNOT.x, dy = hyy + kp.y - r - KNOT.y, dz = hz + kp.z - frontZ - KNOT.z, rope = Math.sqrt(dx * dx + dy * dy + dz * dz);
+    for (const [h, e, s] of [[hL, eL, 1], [hR, eR, -1]]) { const x = s * hx - e.x, y = hyy + s * j + kp.y - e.y, give = Math.max(0, s * del) * .03; h.set(s * hx, hyy + s * j, e.z - Math.sqrt(Math.max(.01, (rope - give) ** 2 - x * x - y * y)) - kp.z); }
+    P.ropeL.subVectors(eL, kp).sub(hL).normalize(); P.ropeR.subVectors(eR, kp).sub(hR).normalize();
     // feet steer the axle, or scrape along the ground
     const ax = frontZ - seatZ - .055, g = .43 * brake, sx = Math.sin(t * 40) * .008 * brake;
     fL.set(lerp(.1, .315, brake), lerp(r + .07 - hy + .09, -hy + .035 + sx, brake), ax - g * .55 + .12 * sn * (1 - brake)); fR.set(-lerp(.1, .315, brake), lerp(r + .07 - hy + .09, -hy + .035 - sx, brake), ax - g * .55 - .12 * sn * (1 - brake));
     toe.set(0, 1, lerp(.55, .9, brake)); P.kneeOut = lerp(.04, .3, brake);
-    P.pitch = -.13 + sp * .1 - brake * .12; P.lean = -lean * .6; P.twist = del * .3; P.look = -del * .9; P.headPitch = .06 - sp * .06 + brake * .06; kid.pose(P);
-    wl.copy(hL).add(kid.group.position); wr.copy(hR).add(kid.group.position); sagRope(ropes[0], wl, eL, clamp(.03 - pull * .2, .003, .07)); sagRope(ropes[1], wr, eR, clamp(.03 + pull * .2, .003, .07));
+    P.pitch = -.13 + sp * .1 - brake * .12; P.lean = -lean * .6; P.twist = del * .3; P.look = -del * .9; P.headPitch = .06 - sp * .06 + brake * .06; if (sits) sit(del, sx);
+    kid.pose(P);
+    // the ropes go where the fists really are, whatever the arms could reach
+    for (const [q, g, ax, e, s] of [[0, P.gripL, P.axL, eL, 1], [1, P.gripR, P.axR, eR, -1]]) {
+      wl.copy(g).add(kp); const slack = Math.max(.0008, rope + .0008 - wl.distanceTo(e)), sway = Math.sin(t * 5.3 + s) * .006 + Math.sin(t * 9.1 + s * 2) * .01 * sp;
+      wr.set(wl.x + s * .045 - lean * .05 + sway, wl.y - .15 + sp * .02, wl.z - .03 - sp * .035 + sway); layRope(ropes[q], e, wl, ax, Math.min(.06, Math.sqrt(.375 * rope * slack)), wr); ends[q].position.copy(wr);
+    }
     flagPivot.rotation.set(-.1 - sp * .28 + Math.sin(t * 9) * .02, 0, Math.sin(t * 7.3) * .03 + lean * .1);
     const fp = flagG.attributes.position; for (let i = 0; i < fp.count; i++) { const z = flagBase[i * 3 + 2], q = -z / .24; fp.setX(i, Math.sin(q * 6 - t * (8 + sp * 14)) * .035 * q); fp.setY(i, flagBase[i * 3 + 1] - q * q * .09 * (1 - sp)); } fp.needsUpdate = true;
   }

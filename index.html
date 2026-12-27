@@ -175,6 +175,7 @@ import { G, STEP, clamp, lerp, approach, WHEELBASE, BEARINGS, BALLAST, HILLS, ka
 import { loadAssets, canvasTex } from './js/assets.js';
 import { canvas, renderer, quality, resize, renderFrame, U } from './js/render.js';
 import { makeKart, makeKid } from './js/kart.js';
+import { loadDriver } from './js/driver.js';
 import { getWorld } from './js/world.js';
 import { makeGarage } from './js/garage.js';
 import { Particles } from './js/fx.js';
@@ -206,7 +207,7 @@ const saveCfg = () => store.set('cfg', cfg);
 // ---------------------------------------------------------------- renderer
 const $ = s => document.querySelector(s);
 const R = Math.random;
-await loadAssets(p => { $('#loadBar').style.width = Math.round(p * 100) + '%'; });
+await Promise.all([loadAssets(p => { $('#loadBar').style.width = Math.round(p * 100) + '%'; }), loadDriver()]);
 
 function nameSprite(text, color) {
   const tex = canvasTex(256, 64, (g, w, h) => {
@@ -223,7 +224,7 @@ const garage = makeGarage(), gScene = garage.scene, turntable = garage.turntable
 const gCam = new THREE.PerspectiveCamera(36, 1, 0.05, 50);
 let spinVel = 0.25, dragging = false, lastX = 0;
 turntable.rotation.y = -0.35;
-const refreshPreview = () => garage.show({ ...cfg, seed: 3 });
+const refreshPreview = () => garage.show({ ...cfg, seed: 3, driver: true });
 canvas.addEventListener('pointerdown', e => { if (mode === 'garage') { dragging = true; lastX = e.clientX; } });
 addEventListener('pointerup', () => dragging = false);
 addEventListener('pointermove', e => { if (dragging) { const dx = e.clientX - lastX; lastX = e.clientX; turntable.rotation.y += dx * 0.01; spinVel = dx * 0.6; } });
@@ -388,7 +389,7 @@ function beginRace() {
   });
   const ps = slots[3];
   player = makeRacer({ ...cfg }, T, ps[0], ps[1], { name: cfg.name, nick: 'You', isPlayer: true, ai: false });
-  player.model = makeKart({ ...cfg, seed: 3 }); racers.push(player);
+  player.model = makeKart({ ...cfg, seed: 3, driver: true }); racers.push(player);
   racers.forEach((k, i) => {
     const kid = makeKid({ a: ['#d9d2c0', '#2b5c9e', '#a8432f', '#3f7d52'][i], b: ['#a02c2c', '#ece6d8', '#ece6d8', '#e2b33a'][i], hat: ['cap', 'none', 'knit', 'cap'][i], seed: 40 + i, girl: i === 1 });
     k.friend = { kid, on: true, v: 0, ph: i * 1.7, x: 0, z: 0, th: k.th, wave: 0, idx: k.idx };
