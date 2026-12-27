@@ -219,6 +219,22 @@ let size = 0; const view = (data, extra = {}) => { const b = Buffer.from(data.bu
 const acc = (data, type, componentType, count, extra = {}, vx) => { G.accessors.push({ bufferView: view(data, vx), componentType, count, type, ...extra }); return G.accessors.length - 1; };
 const tmp = mkdtempSync(join(tmpdir(), 'kid-'));
 const image = (idx, vf, ext, args = []) => { const im = J.images[J.textures[idx].source], bv = J.bufferViews[im.bufferView], a = join(tmp, 'in.png'), o = join(tmp, 'out.' + ext); const png = bin.subarray(bv.byteOffset || 0, (bv.byteOffset || 0) + bv.byteLength); writeFileSync(a, png.subarray(0, png.lastIndexOf('IEND') + 8)); execFileSync('ffmpeg', ['-v', 'error', '-y', '-i', a, '-frames:v', '1', '-vf', vf, ...args, o]); const data = readFileSync(o); G.images.push({ mimeType: ext === 'jpg' ? 'image/jpeg' : 'image/png', bufferView: view(new Uint8Array(data)) }); G.textures.push({ source: G.images.length - 1, sampler: 0 }); console.log('  texture', ext, (data.length / 1024 | 0) + ' KB'); return { index: G.textures.length - 1 }; };
+/** A small skin texture for the light models: only what lies on the skin is averaged, then spread into the gaps between the patches, whose dark background would show as specks along the seams. */
+const smallSkin = (idx, w, h) => {
+  const F = 4, W = w * F, H = h * F, im = J.images[J.textures[idx].source], bv = J.bufferViews[im.bufferView], png = bin.subarray(bv.byteOffset || 0, (bv.byteOffset || 0) + bv.byteLength), a = join(tmp, 's.png'), raw = join(tmp, 's.raw'), o = join(tmp, 's.jpg'); writeFileSync(a, png.subarray(0, png.lastIndexOf('IEND') + 8));
+  execFileSync('ffmpeg', ['-v', 'error', '-y', '-i', a, '-frames:v', '1', '-vf', `scale=${W}:${H}`, '-f', 'rawvideo', '-pix_fmt', 'rgb24', raw]); const src = readFileSync(raw), on = new Uint8Array(W * H), [g] = part_('Fitted body');
+  for (let t = 0; t < g.idx.length; t += 3) {
+    const [A, B, C] = [0, 1, 2].map(k => [g.uv[g.idx[t + k] * 2] * W - .5, g.uv[g.idx[t + k] * 2 + 1] * H - .5]), area = (B[0] - A[0]) * (C[1] - A[1]) - (C[0] - A[0]) * (B[1] - A[1]); if (!area) continue;
+    for (let y = Math.max(0, Math.ceil(Math.min(A[1], B[1], C[1]))); y <= Math.min(H - 1, Math.max(A[1], B[1], C[1])); y++) for (let x = Math.max(0, Math.ceil(Math.min(A[0], B[0], C[0]))); x <= Math.min(W - 1, Math.max(A[0], B[0], C[0])); x++) {
+      const e = (P, Q) => ((Q[0] - P[0]) * (y - P[1]) - (x - P[0]) * (Q[1] - P[1])) / area; if (e(A, B) >= 0 && e(B, C) >= 0 && e(C, A) >= 0) on[y * W + x] = 1;
+    }
+  }
+  let sum = new Float32Array(w * h * 4); for (let y = 1; y < H - 1; y++) for (let x = 1; x < W - 1; x++) { const i = y * W + x; if (!(on[i] && on[i - 1] && on[i + 1] && on[i - W] && on[i + W])) continue; const q = ((y / F | 0) * w + (x / F | 0)) * 4; for (let c = 0; c < 3; c++) sum[q + c] += src[i * 3 + c]; sum[q + 3]++; } // a patch's outermost pixels are already mixed with the background
+  for (let q = 0; q < sum.length; q += 4) if (sum[q + 3]) { for (let c = 0; c < 3; c++) sum[q + c] /= sum[q + 3]; sum[q + 3] = 1; }
+  for (let left = true; left;) { left = false; const n = sum.slice(); for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const q = (y * w + x) * 4; if (sum[q + 3]) continue; let k = 0; const c = [0, 0, 0]; for (let dy = -1; dy < 2; dy++) for (let dx = -1; dx < 2; dx++) { const r = (Math.min(h - 1, Math.max(0, y + dy)) * w + Math.min(w - 1, Math.max(0, x + dx))) * 4; if (sum[r + 3]) { k++; for (let j = 0; j < 3; j++) c[j] += sum[r + j]; } } if (k) { for (let j = 0; j < 3; j++) n[q + j] = c[j] / k; n[q + 3] = 1; } else left = true; } sum = n; }
+  const d = new Uint8Array(w * h * 3); for (let i = 0; i < w * h; i++) for (let c = 0; c < 3; c++) d[i * 3 + c] = Math.round(sum[i * 4 + c]); writeFileSync(raw, d);
+  execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-s', `${w}x${h}`, '-i', raw, '-frames:v', '1', ...jpg, o]); G.images.push({ mimeType: 'image/jpeg', bufferView: view(new Uint8Array(readFileSync(o))) }); G.textures.push({ source: G.images.length - 1, sampler: 0 }); return { index: G.textures.length - 1 };
+};
 /** The hair texture in grey, with its average brightness noted so the game can dye it any colour. */
 let grey = 0;
 const greyHair = idx => {
@@ -232,7 +248,7 @@ const greyHair = idx => {
 };
 const jpg = ['-q:v', '3', '-pix_fmt', 'yuvj444p'], M = J.materials, find = n => M.find(m => m.name === n), base = m => m.pbrMetallicRoughness.baseColorTexture.index;
 const mats = {
-  ...(parts.skin && { skin: { pbrMetallicRoughness: { baseColorTexture: image(base(find('Character surface')), few('scale=2048:1024', 'scale=512:256'), 'jpg', jpg), metallicFactor: 0, roughnessFactor: .62 }, normalTexture: image(find('Character surface').normalTexture.index, few('scale=1024:512', 'scale=256:128'), 'jpg', jpg) } }),
+  ...(parts.skin && { skin: { pbrMetallicRoughness: { baseColorTexture: lite ? smallSkin(base(find('Character surface')), 512, 256) : image(base(find('Character surface')), 'scale=2048:1024', 'jpg', jpg), metallicFactor: 0, roughnessFactor: .62 }, normalTexture: lite ? smallSkin(find('Character surface').normalTexture.index, 256, 128) : image(find('Character surface').normalTexture.index, 'scale=1024:512', 'jpg', jpg) } }),
   ...(parts.eyes && { eyes: { pbrMetallicRoughness: { baseColorTexture: image(base(find('Cornea and iris')), 'scale=256:256', 'jpg', jpg), metallicFactor: 0, roughnessFactor: .2 } } }),
   ...(parts.hair && { hair: { pbrMetallicRoughness: { baseColorTexture: onlyHair ? greyHair(base(find('Fitted cards'))) : image(base(find('Fitted cards')), few('scale=512:512', 'scale=256:256'), 'png'), metallicFactor: 0, roughnessFactor: .7 }, alphaMode: 'MASK', alphaCutoff: .24, doubleSided: true } }),
   lashes: { pbrMetallicRoughness: { metallicFactor: 0, roughnessFactor: .8 }, doubleSided: true }, jeans: { pbrMetallicRoughness: { metallicFactor: 0 }, doubleSided: true }, shoes: { pbrMetallicRoughness: { metallicFactor: 0, roughnessFactor: .75 }, doubleSided: true }, ...Object.fromEntries(['tee', 'knit', 'knitSleeves', 'collar'].map(k => [k, { pbrMetallicRoughness: { metallicFactor: 0 }, doubleSided: true }])),
