@@ -320,6 +320,8 @@ export function plant(kid, P, floor, up = [0, 0], { flat = false, after, rounds 
   c = shoes(kid, P, floor); const off = Math.min(c[0] - up[0], c[1] - up[1]); if (Math.abs(off) < .001) return [c[0] - up[0], c[1] - up[1], 0];
   g.position.y -= off; g.updateMatrixWorld(true); if (after) { P.footL.y += off / sc; P.footR.y += off / sc; after(); pose(); } return [c[0] - up[0] - off, c[1] - up[1] - off, off];
 }
+/** The four friends who push at the start, in the order of the karts they push: three rivals', then the player's. The trailer has the same ones. */
+export const FRIENDS = ['toms', 'liga', 'edgars', 'dace'].map((driver, i) => ({ driver, a: ['#d9d2c0', '#2b5c9e', '#a8432f', '#3f7d52'][i], b: ['#a02c2c', '#ece6d8', '#ece6d8', '#e2b33a'][i], hat: ['cap', 'none', 'knit', 'cap'][i], seed: 40 + i, girl: i === 1, top: ['tee', 'dress', 'flannel', 'cardigan'][i], knit: ['', 'stripes', '', 'star'][i], ribbon: 'bows', socks: ['none', 'none', 'none', 'star'][i], stands: true }));
 const TOE = .22; // from the ankle to the tip of the shoe, and a little room
 /** How a friend stands to push a kart by its backrest: bent over the back of the deck, with even the toes of the front foot behind it. z: where the hips are, along the kart. */
 export function pushStance({ hands, end }) {
@@ -384,14 +386,17 @@ export function makeKart(c) {
   for (const x of [-KNOT.x, KNOT.x]) { mesh(knot, m.rope, x, KNOT.y, KNOT.z, front); for (const d of [-.006, .006]) mesh(once('lash', () => new THREE.TorusGeometry(.038, .0065, 6, 20).rotateY(Math.PI / 2).scale(1, .85, 1.12)), m.rope, x + d, .014, 0, front); }
   const hL = V(), hR = V(), fL = V(), fR = V(), eL = V(), eR = V(), wl = V(), wr = V(), toe = V(), sole = V(), P = { handL: hL, handR: hR, footL: fL, footR: fR, toe, ropeL: V(), ropeR: V(), gripL: V(), gripR: V(), axL: V(), axR: V() };
   let brake = 0, lean = 0;
+  const ramp = (x, a, b) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
+  /** Where the ankle goes along the kart to brake with that foot: its toes stay behind the front wheel, which comes back on the inside of a turn. */
+  const scrape = (s, del) => frontZ - r - .42 * Math.max(0, -s * Math.sin(del)) - TOE - .015;
   // back flat on the backrest, heels on the deck and soles against the front board, until he drags his feet to brake
   function sit(del, sx) {
     const a = lerp(SEAT.sole, 1.4, brake), ca = Math.cos(a), sa = Math.sin(a), kz = kid.group.position.z, edge = .125, deck = .01;
     toe.set(0, ca, sa); sole.set(0, -sa, ca); P.sole = sole;
     const heelY = deckY + deck, heelZ = restZ - (edge - deck) * Math.tan(SEAT.sole), up = SEAT.heel * fit.size, off = SEAT.ankle * fit.size;
-    const y0 = heelY + ca * up + sa * off, z0 = heelZ + sa * up - ca * off, y1 = .01 + ca * up + sa * off, z1 = kz + .5;
-    for (const [f, s] of [[fL, 1], [fR, -1]]) f.set(s * lerp(.085, .36, brake), lerp(y0, y1 + s * sx, brake) - hy + Math.sin(brake * Math.PI) * .1, lerp(z0, z1, brake) - kz);
-    P.kneeOut = lerp(.12, .3, brake); P.hips = P.pitch = SEAT.back; P.twist = -del * .15; P.lean = -lean * .25; P.headPitch = -SEAT.back + .04;
+    const y0 = heelY + ca * up + sa * off, z0 = heelZ + sa * up - ca * off, y1 = .01 + ca * up + sa * off, back = ramp(brake, 0, .6), out = ramp(brake, .4, .88), down = ramp(brake, .55, 1); // back over the axle first, then out over the side, then down
+    for (const [f, s] of [[fL, 1], [fR, -1]]) f.set(s * lerp(.085, .36, out), lerp(y0, y1 + s * sx, down) - hy + Math.sin(Math.min(1, brake * 1.1) * Math.PI) * .1, lerp(z0, scrape(s, del), back) - kz);
+    P.kneeOut = lerp(.12, .22, brake); P.hips = P.pitch = SEAT.back; P.twist = -del * .15; P.lean = -lean * .25; P.headPitch = -SEAT.back + .04;
   }
   /** del: axle angle; spin: wheel angle; o: {speed, brake, dt, t, bump} */
   function update(del, spin, o = {}) {
@@ -402,13 +407,14 @@ export function makeKart(c) {
     const j = Math.sin(t * 31) * .003 * sp;
     // Hands outside the knees, wider still when braking, so the ropes run clear of the legs. A rope can't stretch: each hand
     // stays one rope's length from its end of the axle, and the one giving way lets a little slack in.
-    const hx = lerp(.25, .45, brake), hyy = lerp(.215, .23, brake), hz = lerp(sits ? .21 : .25, .2, brake), kp = kid.group.position;
+    const wide = ramp(brake, 0, .3); // the hands go first, out of the way of the knees
+    const hx = lerp(.25, .5, wide), hyy = lerp(.215, .3, wide), hz = lerp(sits ? .21 : .25, .28, wide), kp = kid.group.position;
     const dx = hx - KNOT.x, dy = hyy + kp.y - r - KNOT.y, dz = hz + kp.z - frontZ - KNOT.z, rope = Math.sqrt(dx * dx + dy * dy + dz * dz);
     for (const [h, e, s] of [[hL, eL, 1], [hR, eR, -1]]) { const x = s * hx - e.x, y = hyy + s * j + kp.y - e.y, give = Math.max(0, s * del) * .03; h.set(s * hx, hyy + s * j, e.z - Math.sqrt(Math.max(.01, (rope - give) ** 2 - x * x - y * y)) - kp.z); }
     P.ropeL.subVectors(eL, kp).sub(hL).normalize(); P.ropeR.subVectors(eR, kp).sub(hR).normalize();
     // feet steer the axle, or scrape along the ground
-    const ax = frontZ - seatZ - .055, g = .43 * brake, sx = Math.sin(t * 40) * .008 * brake;
-    fL.set(lerp(.1, .315, brake), lerp(r + .07 - hy + .09, -hy + .035 + sx, brake), ax - g * .55 + .12 * sn * (1 - brake)); fR.set(-lerp(.1, .315, brake), lerp(r + .07 - hy + .09, -hy + .035 - sx, brake), ax - g * .55 - .12 * sn * (1 - brake));
+    const ax = frontZ - seatZ - .055, sx = Math.sin(t * 40) * .008 * brake;
+    fL.set(lerp(.1, .315, brake), lerp(r + .07 - hy + .09, -hy + .035 + sx, brake), lerp(ax + .12 * sn, scrape(1, del) - kp.z, brake)); fR.set(-lerp(.1, .315, brake), lerp(r + .07 - hy + .09, -hy + .035 - sx, brake), lerp(ax - .12 * sn, scrape(-1, del) - kp.z, brake));
     toe.set(0, 1, lerp(.55, .9, brake)); P.kneeOut = lerp(.04, .3, brake);
     P.pitch = -.13 + sp * .1 - brake * .12; P.lean = -lean * .6; P.twist = del * .3; P.look = -del * .9; P.headPitch = .06 - sp * .06 + brake * .06; if (sits) sit(del, sx);
     kid.pose(P);

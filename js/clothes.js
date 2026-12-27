@@ -59,6 +59,35 @@ function reshaped(geo, k, put) {
   for (let i = 0; i < n; i++) { v.copy(same.get(key(i))).normalize(); N.setXYZ(i, v.x, v.y, v.z); } return g;
 }
 
+/** The turned-up ends of long jeans, in place of the model's own frayed edge, which is cut off at HEMS.cut. It goes on from the cloth above, texture and all, mirrored. */
+const HEMS = { cut: .148, end: .079, tilt: .09 }; // tilt: how much lower it is behind, by metre
+function hems(jeans, k) {
+  const { position: P, uv: U, normal: O } = jeans.geometry.attributes, ix = jeans.geometry.index.array, names = jeans.skeleton.bones.map(b => b.name), ray = new THREE.Ray(), hit = V(), bc = V(), n = 72, top = HEMS.cut + .002, pos = [], nor = [], uv = [], ji = [], jw = [];
+  for (const side of ['Left', 'Right']) {
+    const sg = side === 'Left' ? 1 : -1, T = []; for (let i = 0; i < ix.length; i += 3) { const t = [ix[i], ix[i + 1], ix[i + 2]], v = t.map(q => V().fromBufferAttribute(P, q).multiplyScalar(k)); if (v.every(q => q.x * sg > 0) && v.some(q => q.y < .24) && v.some(q => q.y > .08)) T.push({ t, v, lo: Math.min(...v.map(q => q.y)), hi: Math.max(...v.map(q => q.y)) }); }
+    const c = V(); let m = 0; for (const { v } of T) for (const q of v) if (q.y > top - .01 && q.y < top + .03) { c.add(q); m++; } c.divideScalar(m || 1);
+    const out = (az, y) => { let far = 0, best = null; ray.origin.set(c.x, y, c.z); ray.direction.set(Math.sin(az), 0, Math.cos(az)); for (const q of T) if (q.lo <= y && q.hi >= y && ray.intersectTriangle(...q.v, false, hit)) { const d = hit.distanceTo(ray.origin); if (d > far) { far = d; best = q; } } return [far, best]; };
+    const ring = y => { const l = Array.from({ length: n }, (_, i) => out(i / n * 2 * PI, y)[0]); for (let i = 0; i < n; i++) if (!l[i]) l[i] = l[(i + n - 1) % n] || .1; return l; }, soft = (l, t) => { for (; t; t--) l = l.map((x, i) => (l[(i + n - 1) % n] + 2 * x + l[(i + 1) % n]) / 4); return l; };
+    const R0 = ring(top), low = [.128, .116, .104].map(ring), R1 = soft(R0.map((x, i) => Math.max(x, ...low.map(l => l[i])) + .001), 14);
+    // rows: down the outside, round the fold and up the inside
+    const rows = [...Array.from({ length: 9 }, (_, j) => [j / 8, 0]), [1.03, .0012], [1.045, .0032], [1.03, .0052], [.9, .0062], [.45, .007], [0, .009]], grid = rows.map(([t, inn], j) => R0.map((r0, i) => {
+      const az = i / n * 2 * PI, bulge = j < 9 ? .0016 * Math.sin(Math.min(1, Math.max(0, (t - .42) / .58)) * PI) : 0, r = lerp(r0 + .0003, R1[i], smooth(t, 0, .8)) - inn + bulge, z = c.z + Math.cos(az) * r, end = HEMS.end + HEMS.tilt * (z - c.z); return V(c.x + Math.sin(az) * r, lerp(top, end, t), z);
+    }));
+    const N = grid.map((l, j) => l.map((p, i) => { const a = V().subVectors(l[(i + 1) % n], l[(i + n - 1) % n]), b = V().subVectors(grid[Math.max(0, j - 1)][i], grid[Math.min(rows.length - 1, j + 1)][i]); return a.cross(b).normalize(); }));
+    const cloth = R0.map((_, i) => { const az = i / n * 2 * PI, [d, q] = out(az, top), v = V(); if (!q) return N[0][i].clone(); THREE.Triangle.getBarycoord(V(c.x + Math.sin(az) * d, top, c.z + Math.cos(az) * d), ...q.v, bc); q.t.forEach((e, w) => v.addScaledVector(hit.fromBufferAttribute(O, e), bc.getComponent(w))); return v.normalize().multiplyScalar(v.dot(N[0][i]) < 0 ? -1 : 1); });
+    for (let j = 0; j < 9; j++) N[j].forEach((v, i) => v.lerp(cloth[i], 1 - smooth(rows[j][0], 0, .7)).normalize()); // the light falls on it as on the cloth above
+    const B = [side + 'Leg', side + 'Foot'].map(q => names.indexOf(q));
+    for (let i = 0; i < n; i++) {
+      const az = (i + .5) / n * 2 * PI; for (let j = 0; j < rows.length - 1; j++) {
+        const mid = (grid[j][i].y + grid[j + 1][i].y) / 2, [, q] = out(az, 2 * top - mid), A = [], e = V(); // the cloth as far above the cut as this is below it
+        const paint = v => { if (!q) return [0, 0]; const a = q.v; e.set(v.x, 2 * top - v.y, v.z); THREE.Triangle.getBarycoord(e, ...a, bc); return [0, 1].map(d => q.t.reduce((x, y, w) => x + bc.getComponent(w) * comp(U, y, d), 0)); };
+        for (const [a, b] of [[j, i], [j + 1, i], [j, i + 1], [j, i + 1], [j + 1, i], [j + 1, i + 1]]) { const v = grid[a][b % n], h = N[a][b % n], w = .22 * smooth(top - v.y, .02, .075); pos.push(v.x / k, v.y / k, v.z / k); nor.push(h.x, h.y, h.z); uv.push(...paint(v)); ji.push(B[0], B[1], 0, 0); jw.push(1 - w, w, 0, 0); }
+      }
+    }
+  }
+  const g = new THREE.BufferGeometry(); for (const [name, l, d] of [['position', pos, 3], ['normal', nor, 3], ['uv', uv, 2], ['skinWeight', jw, 4]]) g.setAttribute(name, new THREE.Float32BufferAttribute(l, d)); g.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(ji, 4)); return g;
+}
+
 // The lowest that hair grows: elevations seen from the middle of the skull, at angles from the face round to the nape.
 const HAIRLINE = [[0, .6], [.75, .5], [1.05, .16], [1.3, -.14], [1.55, -.06], [1.8, -.34], [2.1, -.68], [2.5, -.88], [PI, -.94]];
 const NZ = 96, NE = 28;
@@ -475,6 +504,12 @@ export function wear({ look, model, build, at, key, bones, rest, head, skull, in
       add('buckles', brass, keep('brass', () => new THREE.MeshStandardMaterial({ color: '#d9a441', metalness: .9, roughness: .3 })), shoes); shoes.geometry = sole; shoes.material = keep('sandals', () => std({ vertexColors: true, roughness: .58 }));
     }
     if (top === 'dress') jeans.visible = false; else { legs.name = 'socks'; cutOut(jeans, `if (p.y < .215) discard; if (p.y < .262) { diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.42, .5, .62), .55) * (p.y > .258 ? .45 : 1.); }`); }
+  }
+
+  if (jeans && top !== 'dress' && !rolled) {
+    const denim = jeans.material, line = `p.y - ${(HEMS.end + .02).toFixed(4)} - ${HEMS.tilt.toFixed(3)} * (p.z - ${J.LeftFoot.z.toFixed(4)})`;
+    add('hems', once(`hems${key}`, () => hems(jeans, k)), once(`hem${denim.uuid}${k}`, () => tailor(denim.clone(), k, `float h = ${line}, an = atan(p.z - ${J.LeftFoot.z.toFixed(4)}, ax - ${J.LeftFoot.x.toFixed(4)}) * 34.; diffuseColor.rgb *= 1. - .22 * smoothstep(.0035, .0, abs(h)); if (abs(h) < .0008 && fract(an) < .68) diffuseColor.rgb = vec3(.62, .36, .12); diffuseColor.rgb *= 1. + .35 * smoothstep(-.015, -.021, h);`)), jeans);
+    const cut = `if (p.y < ${HEMS.cut.toFixed(3)}) discard;`; jeans.material = once(`cut${denim.uuid}${k}`, () => tailor(denim.clone(), k, cut)); jeans.customDepthMaterial = once(`cutdepth${k}`, () => tailor(new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, side: THREE.DoubleSide }), k, cut));
   }
 
   // ribbons, hung on the head in the hats' space

@@ -188,7 +188,7 @@ import * as THREE from 'three';
 import { G, STEP, clamp, lerp, approach, HILLS, kartStats, startGrid, makeRacer, pushKart, stepKart, collideKarts, aiControl } from './js/sim.js';
 import { loadAssets, canvasTex } from './js/assets.js';
 import { canvas, renderer, quality, resize, renderFrame, U } from './js/render.js';
-import { makeKart, makeKid, pushStance, settle, plant, CUTS } from './js/kart.js';
+import { makeKart, makeKid, FRIENDS, pushStance, settle, plant, CUTS } from './js/kart.js';
 import { loadDriver, castReady, hasDriver, cuts } from './js/driver.js';
 import { getWorld } from './js/world.js';
 import { makeGarage } from './js/garage.js';
@@ -426,7 +426,7 @@ function beginRace() {
   player = makeRacer({ ...cfg }, T, ps[0], ps[1], { name: riderName(), nick: W.you, isPlayer: true, ai: false });
   player.model = makeKart(rider()); racers.push(player);
   racers.forEach((k, i) => {
-    const kid = makeKid({ a: ['#d9d2c0', '#2b5c9e', '#a8432f', '#3f7d52'][i], b: ['#a02c2c', '#ece6d8', '#ece6d8', '#e2b33a'][i], hat: ['cap', 'none', 'knit', 'cap'][i], seed: 40 + i, girl: i === 1, driver: ['toms', 'liga', 'edgars', 'dace'][i], top: ['tee', 'dress', 'flannel', 'cardigan'][i], knit: ['', 'stripes', '', 'star'][i], ribbon: 'bows', socks: ['none', 'none', 'none', 'star'][i], lite: true, stands: true });
+    const kid = makeKid({ ...FRIENDS[i], lite: true });
     k.friend = { kid, on: true, v: 0, ph: i * 1.7, x: 0, z: 0, th: k.th, wave: 0, idx: k.idx };
     world.scene.add(k.model.group, kid.group);
   });

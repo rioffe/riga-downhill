@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import { STEP, HILLS, clamp, lerp, mulberry32, vnoise } from '../../js/sim.js';
 import { loadAssets } from '../../js/assets.js';
 import { quality, resize, renderFrame, U } from '../../js/render.js';
-import { makeKart, makeKid, pushStance, settle, plant } from '../../js/kart.js';
+import { makeKart, makeKid, FRIENDS, pushStance, settle, plant } from '../../js/kart.js';
 import { loadDriver } from '../../js/driver.js';
 import { getWorld } from '../../js/world.js';
 import { makeGarage } from '../../js/garage.js';
@@ -30,10 +30,10 @@ export async function loadGame() {
 export const LOOKS = {
   you: { who: 'boy', driver: true, seed: 3, a: '#c8102e', b: '#ffffff', stripe: 'center', num: 7, wb: 'medium', br: 'medium', bl: 'sandbag', top: 'tee', knit: 'star', cut: 'swept', hair: '#6b4423', hat: 'helmet' },
   andris: { driver: 'andris', hat: 'helmet', seed: 4, a: '#121212', b: '#d4a32a', stripe: 'twin', num: 1, wb: 'medium', br: 'large', bl: 'sandbag' },
-  ilze: { driver: 'ilze', hat: 'helmet', seed: 8, girl: true, hair: '#d9b36c', a: '#ffd400', b: '#1f4fbf', stripe: 'chevron', num: 11, wb: 'short', br: 'small', bl: 'light' },
+  ilze: { driver: 'ilze', top: 'overalls', ribbon: 'bows', socks: 'stripes', hat: 'helmet', seed: 8, girl: true, hair: '#d9b36c', a: '#ffd400', b: '#1f4fbf', stripe: 'chevron', num: 11, wb: 'short', br: 'small', bl: 'light' },
   juris: { driver: 'juris', top: 'knit', knit: 'zigzag', glasses: true, hat: 'cap', seed: 6, a: '#b9bec4', b: '#0c7c7a', stripe: 'twin', num: 3, wb: 'long', br: 'medium', bl: 'brick' },
 };
-export const FRIENDS = ['toms', 'liga', 'edgars', 'dace'].map((driver, i) => ({ driver, a: ['#d9d2c0', '#2b5c9e', '#a8432f', '#3f7d52'][i], b: ['#a02c2c', '#ece6d8', '#ece6d8', '#e2b33a'][i], hat: ['cap', 'none', 'knit', 'cap'][i], seed: 40 + i, girl: i === 1, top: ['tee', 'knit', 'flannel', 'knit'][i], knit: ['', 'stripes', '', 'star'][i], stands: true }));
+export { FRIENDS }; // the ones who push, as in the game
 
 // ---------------------------------------------------------------- hills
 const hills = {};
