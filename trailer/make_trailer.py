@@ -3,18 +3,21 @@
 
     python3 trailer/make_trailer.py                       # 1920x1080, 60 fps, English
     python3 trailer/make_trailer.py --size 4k --best      # a master
+    python3 trailer/make_trailer.py --size portrait       # 1080x1920, for phones
+    python3 trailer/make_trailer.py --size ultrawide      # 2580x1080 (2.39:1); 5160x2160 for a big one
     python3 trailer/make_trailer.py --lang lv             # other words; add --reuse to keep the pictures already drawn
     python3 trailer/make_trailer.py --stills              # just look at the shots first
     python3 trailer/make_trailer.py --shots 08,26b        # draw only these again and put the film back together
     python3 trailer/make_trailer.py --list-shots
 
-It runs score.py, sounds.py and make.mjs, which can also be run one at a time. The film is 92 s, cut to its music, and framed for
-16:9. Needs numpy, FluidSynth, the MuseScore General SoundFont, ffmpeg, node, puppeteer and Chrome.
+It runs score.py, sounds.py and make.mjs, which can also be run one at a time. The film is 92 s, cut to its music. It is
+framed for 16:9, and most shots have a framing of their own for tall frames (see `tall` in film/shots.js). Needs numpy, FluidSynth, the MuseScore General SoundFont, ffmpeg, node, puppeteer and Chrome.
 """
 import argparse, os, re, shutil, subprocess, sys, threading, time
 
 HERE = os.path.dirname(os.path.abspath(__file__)); WORK = os.path.join(HERE, 'work')
-SIZES = {'720p': 720, '1080p': 1080, '1440p': 1440, '4k': 2160, '2160p': 2160}
+SIZES = {'720p': (1280, 720), '1080p': (1920, 1080), '1440p': (2560, 1440), '4k': (3840, 2160), '2160p': (3840, 2160),
+         'portrait': (1080, 1920), 'square': (1080, 1080), 'ultrawide': (2580, 1080)}
 
 def die(msg): sys.exit(f'make_trailer: {msg}')
 def newer(out, *sources): return os.path.exists(out) and all(os.path.getmtime(out) >= os.path.getmtime(s) for s in sources)
@@ -32,11 +35,11 @@ def run(*cmd):
 
 def main():
     ap = argparse.ArgumentParser(description='Make the Riga Downhill trailer.', formatter_class=argparse.ArgumentDefaultsHelpFormatter)
-    ap.add_argument('--size', default='1080p', help='720p, 1080p, 1440p, 4k or WIDTHxHEIGHT (16:9)')
+    ap.add_argument('--size', default='1080p', help='720p, 1080p, 1440p, 4k, portrait, square, ultrawide or WIDTHxHEIGHT, from 9:16 to 2.4:1')
     ap.add_argument('--fps', type=int, default=60, choices=[30, 60], help='frames per second')
     ap.add_argument('--lang', default='en', choices=['en', 'lv', 'ru'], help='language of the words')
     ap.add_argument('--best', action='store_true', help='highest quality: a bigger file, slower to make')
-    ap.add_argument('--jobs', type=int, default=4, help='how many Chromes draw at once')
+    ap.add_argument('--jobs', type=int, help='how many Chromes draw at once (default: 4, or 2 for frames larger than 1440p)')
     ap.add_argument('--shots', help='draw only these again, comma-separated, and use the others as they are')
     ap.add_argument('--reuse', action='store_true', help='draw no shots: use the ones already drawn at this size')
     ap.add_argument('--silent', action='store_true', help='no soundtrack')
@@ -47,22 +50,24 @@ def main():
     if a.list_shots:
         for i, s, e in film: print(f'  {i:<14} {int(s // 60)}:{s % 60:04.1f}  {e - s:.1f} s')
         return
-    m = re.fullmatch(r'(\d+)x(\d+)', a.size.lower()); h = SIZES.get(a.size.lower()) or (m and int(m[2])) or die(f'--size {a.size}: want 720p, 1080p, 1440p, 4k or WIDTHxHEIGHT')
-    if m and int(m[1]) * 9 != h * 16 or h % 18: die(f'--size {a.size}: the shots are framed for 16:9, e.g. 1920x1080')
-    if not 720 <= h <= 2160: die('--size: from 720p to 4k')
+    m = re.fullmatch(r'(\d+)x(\d+)', a.size.lower()); w, h = SIZES.get(a.size.lower()) or (m and (int(m[1]), int(m[2]))) or die(f'--size {a.size}: want {", ".join(SIZES)} or WIDTHxHEIGHT')
+    if w % 2 or h % 2: die(f'--size {a.size}: both must be even')
+    if not 720 <= min(w, h) <= 2160: die('--size: the short side must be from 720 to 2160')
+    if not .56 <= w / h <= 2.4: die(f'--size {a.size}: the shape must be between 9:16 (1080x1920) and 2.4:1 (2580x1080)')
+    big = w * h > 4096 * 2304 or max(w, h) > 4096; jobs = a.jobs or (2 if w * h > 2560 * 1440 else 4)  # H.264 stops there on most machines
     want = [s.strip() for s in a.shots.split(',') if s.strip()] if a.shots else []
     for w in want:
         if not any(i.startswith(w) for i, *_ in film): die(f'--shots {w}: no such shot (see --list-shots)')
     for tool in ['node', 'ffmpeg'] + ([] if a.silent or a.stills else ['fluidsynth']):
         if not shutil.which(tool): die(f'{tool} is not installed')
-    kind = '' if (h, a.fps) == (1080, 60) else f'-{h}p{a.fps}'; clips = os.path.join(WORK, 'clips' + kind)
+    kind = f'-{w}x{h}p{a.fps}' if w * 9 != h * 16 else '' if (h, a.fps) == (1080, 60) else f'-{h}p{a.fps}'; clips = os.path.join(WORK, 'clips' + kind)
     out = os.path.abspath(a.out) if a.out else os.path.join(WORK, f'riga-downhill-trailer-{a.lang}{kind}.mp4')
-    make = lambda cmd, *o: run('node', os.path.join(HERE, 'make.mjs'), cmd, *o, '--height', str(h), '--fps', str(a.fps), '--lang', a.lang, '--jobs', str(max(1, a.jobs)))
+    make = lambda cmd, *o: run('node', os.path.join(HERE, 'make.mjs'), cmd, *o, '--size', f'{w}x{h}', '--fps', str(a.fps), '--lang', a.lang, '--jobs', str(max(1, jobs)))
     os.makedirs(WORK, exist_ok=True); t0 = time.time()
-    if a.stills: make('stills', *want); print(f'\n{os.path.join(WORK, "stills")}/sheet*.jpg'); return
+    if a.stills: make('stills', *want); print(f'\n{os.path.join(WORK, "stills" + kind)}/sheet*.jpg'); return
     missing = [i for i, *_ in film if not os.path.exists(os.path.join(clips, i + '.mp4')) and not any(i.startswith(w) for w in want)]
-    if (want or a.reuse) and missing: die(f'these shots have not been drawn at {h}p, {a.fps} fps yet: {", ".join(missing)}. Run it once without --shots or --reuse')
-    print(f'{h * 16 // 9}x{h} at {a.fps} fps, 92 s, {len(film)} shots, words in {a.lang}', flush=True); wrong = []
+    if (want or a.reuse) and missing: die(f'these shots have not been drawn at {w}x{h}, {a.fps} fps yet: {", ".join(missing)}. Run it once without --shots or --reuse')
+    print(f'{w}x{h} at {a.fps} fps, 92 s, {len(film)} shots, words in {a.lang}', flush=True); wrong = []
     def sound():  # beside the pictures: it hardly uses the graphics card
         try:
             py = lambda f: os.path.join(HERE, f); score, mix = os.path.join(WORK, 'score.wav'), os.path.join(WORK, 'sound.wav')
@@ -77,8 +82,9 @@ def main():
     finally:
         if not a.silent: th.join()
     if wrong: raise wrong[0]
-    print('\ntogether', flush=True); make('film', '--out', out, '--crf', '14' if a.best else '20', '--preset', 'slower' if a.best else 'medium', *(['--silent', 'yes'] if a.silent else []))
-    print(f'\n{out}\n{h * 16 // 9}x{h}, 92 s, {os.path.getsize(out) / 1e6:.0f} MB, made in {time.time() - t0:.0f} s')
+    if big: print('\n(larger than H.264 plays on most machines: this one is HEVC, 10-bit)')
+    print('\ntogether', flush=True); make('film', '--out', out, '--codec', 'hevc' if big else 'h264', '--crf', '14' if a.best else '20', '--preset', 'slower' if a.best else 'medium', *(['--silent', 'yes'] if a.silent else []))
+    print(f'\n{out}\n{w}x{h}, 92 s, {os.path.getsize(out) / 1e6:.0f} MB, made in {time.time() - t0:.0f} s')
 
 if __name__ == '__main__':
     try: main()

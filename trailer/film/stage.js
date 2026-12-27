@@ -23,7 +23,7 @@ export async function loadGame() {
   seed(1); await Promise.all([loadAssets(), loadDriver()]);
   // (the module's own `castReady` is replaced when the player's model is in, so read it now, not at import)
   await (await import('../../js/driver.js')).castReady;
-  quality.set('high'); resize();
+  quality.set('high'); quality.q.dpr = 8; resize(); // (the game stops at 1.75; the film is drawn as large as it is asked for)
 }
 
 // ---------------------------------------------------------------- who is who (the rivals as in index.html's ROSTER)
@@ -156,9 +156,14 @@ export function restRopes(k) {
 }
 
 // ---------------------------------------------------------------- cameras
-export const cam = new THREE.PerspectiveCamera(40, 16 / 9, .05, 2000);
-/** Stands the camera at `from` looking at `to`; roll in radians; shake is how hard the hand trembles. */
-export function shoot(from, to, fov = 40, { roll = 0, shake = 0, t = 0, near = .05 } = {}) {
+export const cam = new THREE.PerspectiveCamera(40, innerWidth / innerHeight, .05, 2000);
+/** How far the frame is from 16:9 (0) towards 9:16 (TALL = 1) or 2.39:1 (WIDE = 1). */
+export const SHAPE = innerWidth / innerHeight, TALL = clamp((16 / 9 - SHAPE) / (16 / 9 - 9 / 16), 0, 1), WIDE = clamp((SHAPE - 16 / 9) / (2.39 - 16 / 9), 0, 1);
+/** Stands the camera at `from` looking at `to`; roll in radians; shake is how hard the hand trembles. The shots are framed for 16:9;
+    `tall` and `wide` say what is different at 9:16 and 2.39:1, any of {from, to, fov}, and shapes in between get something in between.
+    If not told, a tall frame gets a lens 1.3 times as wide, and a wide one keeps the lens and sees more to the sides. */
+export function shoot(from, to, fov = 40, { roll = 0, shake = 0, t = 0, near = .05, tall, wide } = {}) {
+  const o = TALL ? { fov: Math.min(80, fov * 1.3), ...tall } : WIDE ? wide : null, q = TALL || WIDE; if (o) { if (o.from) from = from.clone().lerp(o.from, q); if (o.to) to = to.clone().lerp(o.to, q); if (o.fov) fov = lerp(fov, o.fov, q); }
   const n = (a, f) => (vnoise(t * f + a * 17, a) - .5) * 2; cam.up.set(0, 1, 0); cam.position.copy(from);
   if (shake) { const d = from.distanceTo(to) * shake * .012; to = to.clone().add(V(n(1, 1.7) + n(4, 7) * .3, n(2, 2.1) + n(5, 9) * .3, n(3, 1.9)).multiplyScalar(d)); }
   cam.lookAt(to); if (roll) cam.rotateZ(roll); if (cam.fov !== fov || cam.near !== near) { cam.fov = fov; cam.near = near; cam.updateProjectionMatrix(); } cam.updateMatrixWorld(true);

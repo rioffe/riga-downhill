@@ -259,7 +259,12 @@ python3 trailer/make_trailer.py --shots 26b   # draw one shot again and put the 
 python3 trailer/make_trailer.py --lang lv --reuse   # other words over the same pictures
 ```
 
-`--size 720p|1440p|4k`, `--fps 30`, `--best`, `--silent` and `--out` do what they say; `--list-shots` lists the shots.
+`--size` takes `720p`, `1440p`, `4k`, `portrait` (1080x1920), `square`, `ultrawide` (2580x1080) or any WIDTHxHEIGHT from 9:16 to
+2.4:1, such as 5160x2160 or 1080x1350. The shots are framed for 16:9. An ultra-wide frame keeps the lens and sees more to the
+sides. In a tall one most shots have a framing of their own (`tall` in `film/shots.js`), the others a lens 1.3 times as wide,
+and the words are laid out anew, clear of what phone apps lay over the foot of the picture. Frames larger than 4096x2304 are HEVC.
+
+`--fps 30`, `--best`, `--silent` and `--out` do what they say; `--list-shots` lists the shots.
 It runs these, which also work one at a time: `score.py` (the music), `sounds.py` (park, karts and crowd, under the music) and
 `make.mjs` (`render`, `cards`, `film`; `serve` shows any one moment in a browser, `film/index.html?t=43.5`).
 

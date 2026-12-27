@@ -61,7 +61,7 @@ const fill = (g, x, y, z, k) => { const l = new THREE.PointLight(0xffe0b8, k, 8,
 /** One rider, one bar, in the shed, looking at us. */
 const portrait = (id, a, look, act, from = [.5, .62, 2.35], fov = 27) => ({ id, a, b: a + 2, set() {
   const g = garage(), k = kart(look); g.enter(); g.turntable.rotation.y = 0; add(g.turntable, k); k.m.group.position.z = -.05; fill(g, 1.3, 1.5, 2.6, 9); k.act = act;
-  return (t, dt) => { k.m.update(Math.sin(t * 1.3 + 1) * .05, 0, { dt, t, speed: 0, act: P => k.act?.(P, t, k), hold: k.hold ||= {} }); shoot(V(from[0], from[1] + .12, from[2] - t * .09), V(-.24, .62, .1), fov, { shake: .25, t }); return { scene: g.scene, post: SHED }; };
+  return (t, dt) => { k.m.update(Math.sin(t * 1.3 + 1) * .05, 0, { dt, t, speed: 0, act: P => k.act?.(P, t, k), hold: k.hold ||= {} }); shoot(V(from[0], from[1] + .12, from[2] - t * .09), V(-.24, .62, .1), fov, { shake: .25, t, tall: { from: V(from[0] * .8, from[1] + .16, from[2] + .25 - t * .09), to: V(-.01, .56, .1), fov: fov * 1.6 } }); return { scene: g.scene, post: SHED }; };
 } });
 
 export const SHOTS = [
@@ -96,7 +96,7 @@ export const SHOTS = [
         if (q >= at && !jumped.has(at)) { jumped.add(at); for (let i = 0; i < (at < 1 ? 46 : 9); i++) { const a = Math.random() * 6.28, e = .3 + Math.random() * .4; fx.emit(Math.cos(a) * e * .8, .03, Math.sin(a) * e * 1.3, Math.cos(a) * .7, .2 + Math.random() * .5, Math.sin(a) * .7, { life: .7 + Math.random() * .7, s0: .04, s1: .3, col: [.42, .34, .24], a: .12, g: .1, drag: 2.2, spark: 0 }); } } }
       const w = m => Math.max(0, q - m) * 14 * Math.exp(-Math.max(0, q - m) * .55); for (const i of [2, 6]) { rear[i].rotation.x = w(4.5); front[i].rotation.x = w(5.5); }
       for (const b of beam) b.visible = q < 5.5; C[17].visible = q >= .5; const j = (q * 12 | 0) * 7.3; G.rotation.y = (vnoise(j, 1) - .5) * .012; G.position.set((vnoise(j, 2) - .5) * .004, 0, -.05);
-      fx.update(dt); const u = t / 8, a = lerp(.95, .42, ease(u)); shoot(V(Math.sin(a) * lerp(2.75, 2.45, u), lerp(1.25, .95, u), Math.cos(a) * lerp(2.75, 2.45, u)), V(-.02, lerp(.2, .3, ease(u)), .02), 34, { shake: .12, t }); return { scene: g.scene, post: SHED };
+      fx.update(dt); const u = t / 8, a = lerp(.95, .42, ease(u)); shoot(V(Math.sin(a) * lerp(2.75, 2.45, u), lerp(1.25, .95, u), Math.cos(a) * lerp(2.75, 2.45, u)), V(-.02, lerp(.2, .3, ease(u)), .02), 34, { shake: .12, t, tall: { fov: 62 } }); return { scene: g.scene, post: SHED };
     };
   } },
   { id: '04-paint', a: 16, b: 24, set() {
@@ -107,7 +107,7 @@ export const SHOTS = [
       const beat = t * 2 - i; k.act = P => { P.headPitch += .12 * Math.exp(-beat * 7) * (i > 7 ? 1 : 0); if (i === 15) P.look = .22; else if (i > 7) P.look = [.3, -.25, .1, -.35, .28, -.1, .3][i - 8]; };
       k.m.update(Math.sin(t * .9) * .12, 0, { dt, t, speed: 0, act: P => k.act(P), hold: k.hold }); g.turntable.rotation.y = -.42 + t * .1;
       const u = ease((t - .7) / 3.5), p = path([V(.98, 1.12, -1.78), V(1.0, 1.3, -.95), V(1.25, 1.62, .6), V(1.35, 1.12, 2.2), V(1.3, .92, 2.75)], u), to = path([V(1.13, 1.03, -2.36), V(1.0, .98, -2.3), V(.4, .72, -1.1), V(.02, .5, -.05), V(0, .47, 0)], u);
-      shoot(p, to, lerp(26, 34, u), { shake: .2, t }); return { scene: g.scene, post: SHED };
+      shoot(p, to, lerp(26, 34, u), { shake: .2, t, tall: { fov: lerp(64, 48, u) } }); return { scene: g.scene, post: SHED };
     };
   } },
   portrait('05a-andris', 24, andris, (P, t) => { P.headPitch += lerp(.14, -.07, ramp(t, .25, .8)); P.look = .2; P.twist = .05; }),
@@ -118,12 +118,12 @@ export const SHOTS = [
   // ------------------------------------------------------------ II. the start
   { id: '06-top', a: 32, b: 34, set() {
     const H = ark(), S = H.W.scene, ks = grid(H, S, 22.6); H.cityAt(H.yaw(24) + .05);
-    return (t, dt) => { for (const k of ks) { drive(H, k, t, dt); pusher(H, k, t, { v: 0 }); } shoot(H.at(14.6 + .25 * t, -.2, 2.35 + .06 * t), H.at(28, -.1, 1.35), 47, { shake: .15, t }); return { scene: S, focus: H.at(22, 0), post: RACE }; };
+    return (t, dt) => { for (const k of ks) { drive(H, k, t, dt); pusher(H, k, t, { v: 0 }); } shoot(H.at(14.6 + .25 * t, -.2, 2.35 + .06 * t), H.at(28, -.1, 1.35), 47, { shake: .15, t, tall: { from: H.at(12.4 + .25 * t, -.1, 3 + .06 * t), to: H.at(28, 0, .9), fov: 60 } }); return { scene: S, focus: H.at(22, 0), post: RACE }; };
   } },
   { id: '07a-fists', a: 34, b: 35, set() {
     const H = ark(), S = H.W.scene, ks = grid(H, S, 22.6), k = ks[3];
     k.act = (P, t) => { const q = ramp(t, .12, .3); for (const s of ['L', 'R']) { P['hand' + s].z -= .035 * q; P['hand' + s].y += .012 * q; } };
-    return (t, dt) => { for (const q of ks) { drive(H, q, t, dt); pusher(H, q, t, { v: 0 }); } shoot(on(k, .1, .74, 1.2 - t * .05), on(k, .0, .44, .05), 31, { shake: .3, t }); return { scene: S, focus: k.m.group.position, post: RACE }; };
+    return (t, dt) => { for (const q of ks) { drive(H, q, t, dt); pusher(H, q, t, { v: 0 }); } shoot(on(k, .1, .74, 1.2 - t * .05), on(k, .0, .44, .05), 31, { shake: .3, t, tall: { to: on(k, 0, .52, .05), fov: 54 } }); return { scene: S, focus: k.m.group.position, post: RACE }; };
   } },
   { id: '07b-bearing', a: 35, b: 36, set() {
     const H = ark(), S = H.W.scene, ks = grid(H, S, 22.6), k = ks[3], f = kid(FRIENDS[1], 'flick'); add(S, f);
@@ -144,13 +144,13 @@ export const SHOTS = [
   { id: '08-aiziet', a: 37, b: 40, warm: .5, set() {
     const H = ark(), S = H.W.scene, ks = grid(H, S, 22.6); add(S, fx.points); ks.forEach((k, i) => { k.ride = t => ({ s: 22.6 + (t > 0 ? .5 * [1.12, 1.16, 1.2, 1.14][i] * t * t : 0), d: k.d0 }); k.look0 = i; });
     return (t, dt) => { for (const k of ks) { drive(H, k, t, dt); const off = ramp(t, 2.6, 2.9); pusher(H, k, t, { v: k.speed, step: .375, t0: k.look0 % 2 ? 0 : .375, push: 1 - off, back: off * .35 }); }
-      const k = ks[3], c = k.s; fx.update(dt); shoot(H.at(c + .35 + .25 * t, -4.55, .3), H.at(c - .75 + .28 * t, -2.35, .5), 58, { shake: .5, t }); return { scene: S, focus: k.m.group.position, post: RACE }; };
+      const k = ks[3], c = k.s; fx.update(dt); shoot(H.at(c + .35 + .25 * t, -4.55, .3), H.at(c - .75 + .28 * t, -2.35, .5), 58, { shake: .5, t, tall: { from: H.at(c + .3 + .25 * t, -5.1, .4), to: H.at(c - .3 + .28 * t, -2.35, .6), fov: 76 } }); return { scene: S, focus: k.m.group.position, post: RACE }; };
   } },
   // ------------------------------------------------------------ III. downhill
   { id: '09-off', a: 40, b: 43, set() {
     const H = ark(), S = H.W.scene; add(S, fx.points);
     const ks = [[juris, 1.95, 22.9, 1], [andris, .78, 25.2, 2], [ilze, -.85, 24.3, 3], [you, -1.95, 23.2, 4]].map(([l, d, s, n]) => { const k = kart(l); k.ride = t => ({ s: s + 4.4 * t + .6 * t * t, d: sway(d, n, .12)(t) }); add(S, k); return k; });
-    return (t, dt) => { for (const k of ks) drive(H, k, t, dt); fx.update(dt); shoot(H.at(42.6, -.03, .2), H.at(33, 0, lerp(1.35, .75, ramp(t, .4, 2.2))), lerp(34, 52, ramp(t, 1.0, 2.8)), { shake: .25 + 1.6 * ramp(t, 1.9, 2.8), t }); return { scene: S, focus: H.at(36, 0), post: RACE }; };
+    return (t, dt) => { for (const k of ks) drive(H, k, t, dt); fx.update(dt); shoot(H.at(42.6, -.03, .2), H.at(33, 0, lerp(1.35, .75, ramp(t, .4, 2.2))), lerp(34, 52, ramp(t, 1.0, 2.8)), { shake: .25 + 1.6 * ramp(t, 1.9, 2.8), t, tall: { fov: lerp(44, 86, ramp(t, 1.0, 2.8)) } }); return { scene: S, focus: H.at(36, 0), post: RACE }; };
   } },
   { id: '10-behind', a: 43, b: 46, set() {
     const H = ark(), S = H.W.scene; add(S, fx.points); const s0 = 88, v = 13, me = kart(you); me.ride = steady(s0, v, t => .3 - 1.3 * ramp(t, .5, 2.4) + Math.sin(t * 1.3) * .2);
@@ -166,7 +166,7 @@ export const SHOTS = [
     const H = ark(), S = H.W.scene, me = kart(you), il = kart(ilze), ju = kart(juris); add(S, me, il, ju, fx.points);
     me.ride = t => ({ s: 499 + 10.6 * t, d: .2 - .5 * ramp(t, .3, 1.5), yaw: .05 }); il.ride = t => ({ s: 495.4 + 12.8 * t, d: 2.3 - .5 * ramp(t, .4, 1.4) + .5 * ramp(t, 1.9, 2.8), yaw: .12, slide: .35 }); ju.ride = steady(489, 10.8, 1);
     me.act = (P, t) => lookAt(me, P, on(il, 0, .8, 0), ramp(t, .9, 1.25) * (1 - ramp(t, 2.3, 2.6)), 1.5); il.act = (P, t) => lookAt(il, P, on(me, 0, .8, 0), ramp(t, 1.15, 1.45) * (1 - ramp(t, 2.1, 2.4)), 1.5);
-    return (t, dt) => { for (const k of [me, il, ju]) drive(H, k, t, dt); fx.update(dt); const c = mix(on(me, 0, .5, 0), on(il, 0, .5, 0), .5); shoot(H.at(536.5, -3.3, .8), c.clone().add(V(0, .12, 0)), lerp(11, 30, Math.pow(t < 0 ? 0 : t / 3, 1.6)), { shake: .5, t }); return { scene: S, focus: c, post: RACE }; };
+    return (t, dt) => { for (const k of [me, il, ju]) drive(H, k, t, dt); fx.update(dt); const c = mix(on(me, 0, .5, 0), on(il, 0, .5, 0), .5); shoot(H.at(536.5, -3.3, .8), c.clone().add(V(0, .12, 0)), lerp(11, 30, Math.pow(t < 0 ? 0 : t / 3, 1.6)), { shake: .5, t, tall: { fov: lerp(16, 66, Math.pow(t < 0 ? 0 : t / 3, 1.6)) } }); return { scene: S, focus: c, post: RACE }; };
   } },
   { id: '13-pines', a: 52, b: 58, set() {
     const H = meza(), S = H.W.scene; add(S, fx.points); const ks = [[andris, 9.5, .9, 1], [ilze, 5.6, -.9, 2], [juris, 2.8, 1.0, 3], [you, 0, -.7, 4]].map(([l, g, d, n]) => { const k = kart(l); k.ride = steady(206 + g, 14 + (n - 4) * .06, sway(d, n, .5)); add(S, k); return k; });
@@ -174,38 +174,38 @@ export const SHOTS = [
   } },
   { id: '14-trunks', a: 58, b: 61, set() {
     const H = meza(), S = H.W.scene; add(S, fx.points); const ks = [[ilze, 3.1, -.2, 1], [juris, 0, .3, 2], [you, -3.0, -.3, 3]].map(([l, g, d, n]) => { const k = kart(l); k.ride = steady(640 + g, 12.6, sway(d, n, .3)); add(S, k); return k; });
-    return (t, dt) => { for (const k of ks) drive(H, k, t, dt); fx.update(dt); const s = 640 + 12.6 * t; shoot(H.at(s - .8, -13.5, .85), H.at(s + .2, 0, .6), 27, { shake: .35, t }); return { scene: S, focus: H.at(s, 0), post: RACE }; };
+    return (t, dt) => { for (const k of ks) drive(H, k, t, dt); fx.update(dt); const s = 640 + 12.6 * t; shoot(H.at(s - .8, -13.5, .85), H.at(s + .2, 0, .6), 27, { shake: .35, t, tall: { fov: 54 } }); return { scene: S, focus: H.at(s, 0), post: RACE }; };
   } },
   { id: '15-fists', a: 61, b: 64, set() {
     const H = meza(), S = H.W.scene, me = kart(you), an = kart(andris), il = kart(ilze); add(S, me, an, il, fx.points);
     me.ride = t => ({ s: HIT - 14.4 * (3 - t), d: lerp(.35, 1.33, ramp(t, .7, 1.9)) }); an.ride = t => ({ s: HIT + .35 - 13.35 * (3 - t), d: .4 }); il.ride = steady(414, 13.6, sway(-.9, 5, .4));
     an.act = (P, t) => lookAt(an, P, on(me, 0, .8, 0), ramp(t, 2.0, 2.4), 1.8);
-    return (t, dt) => { for (const k of [me, an, il]) drive(H, k, t, dt); fx.update(dt); const e = on(me, .02, .93, .1); shoot(e, on(me, -.07 - .3 * ramp(t, 1.7, 2.8), .42, 2.4), 74, { roll: -me.m.group.rotation.z * .5, shake: .5, t, near: .06 }); return { scene: S, focus: me.m.group.position, post: { ...RACE, blur: .045 } }; };
+    return (t, dt) => { for (const k of [me, an, il]) drive(H, k, t, dt); fx.update(dt); const e = on(me, .02, .93, .1); shoot(e, on(me, -.07 - .3 * ramp(t, 1.7, 2.8), .42, 2.4), 74, { roll: -me.m.group.rotation.z * .5, shake: .5, t, near: .06, tall: { to: on(me, -.07 - .95 * ramp(t, .9, 2.4), .42, 2.4), fov: 88 } }); return { scene: S, focus: me.m.group.position, post: { ...RACE, blur: .045 } }; };
   } },
   // ------------------------------------------------------------ IV. the bad moment
-  { id: '16-touch', a: 64, b: 65.5, set() { const c = crash(16); return t => { const w = c.go(t); shoot(c.H.at(446.6 + 7 * w, 3.0, .42), mix(on(c.a, 0, .4, .2), on(c.b, 0, .4, 0), .28), 40, { roll: -.05, shake: 1.2 * Math.exp(-t * 6), t }); return { scene: c.S, focus: c.a.m.group.position, post: RACE }; }; } },
-  { id: '17-quiet', a: 65.5, b: 67, set() { const c = crash(17); return t => { c.go(t); const p = c.a.m.group.position, y = c.H.yaw(446), f = V(Math.sin(y), 0, Math.cos(y)), l = V(f.z, 0, -f.x); shoot(p.clone().addScaledVector(f, -2.9 + .12 * t).addScaledVector(l, 1.0 + .1 * t).add(V(0, .55, 0)), p.clone().addScaledVector(f, 2.2).addScaledVector(l, .62).add(V(0, .42, 0)), 46, { roll: .04 }); return { scene: c.S, focus: p, post: RACE }; }; } },
+  { id: '16-touch', a: 64, b: 65.5, set() { const c = crash(16); return t => { const w = c.go(t); shoot(c.H.at(446.6 + 7 * w, 3.0, .42), mix(on(c.a, 0, .4, .2), on(c.b, 0, .4, 0), .28), 40, { roll: -.05, shake: 1.2 * Math.exp(-t * 6), t, tall: { to: mix(on(c.a, 0, .4, .2), on(c.b, 0, .4, 0), .5), fov: 70 } }); return { scene: c.S, focus: c.a.m.group.position, post: RACE }; }; } },
+  { id: '17-quiet', a: 65.5, b: 67, set() { const c = crash(17); return t => { c.go(t); const p = c.a.m.group.position, y = c.H.yaw(446), f = V(Math.sin(y), 0, Math.cos(y)), l = V(f.z, 0, -f.x); shoot(p.clone().addScaledVector(f, -2.9 + .12 * t).addScaledVector(l, 1.0 + .1 * t).add(V(0, .55, 0)), p.clone().addScaledVector(f, 2.2).addScaledVector(l, .62).add(V(0, .42, 0)), 46, { roll: .04, tall: { to: p.clone().addScaledVector(f, .6).addScaledVector(l, .2).add(V(0, .42, 0)), fov: 64 } }); return { scene: c.S, focus: p, post: RACE }; }; } },
   { id: '18-shoe', a: 67, b: 68.5, set() { const c = crash(18); c.a.act = (P, w) => { const q = ramp(w, .54, .61); for (const [f, x] of [[P.footL, 1], [P.footR, -1]]) { f.x += x * .17 * q; f.z -= .235 * q; } }; return t => { c.go(t); const f = footOf(c.a, 'Left'), y = c.a.m.group.rotation.y, F = V(Math.sin(y), 0, Math.cos(y)), l = V(F.z, 0, -F.x), g = c.a.m.group.position.y; shoot(V(f.x, g + .16, f.z).addScaledVector(F, .5).addScaledVector(l, .85 - .06 * t), V(f.x, g + .12, f.z).addScaledVector(l, -.05), 40, {}); return { scene: c.S, focus: c.a.m.group.position, post: RACE }; }; } },
-  { id: '19-back', a: 68.5, b: 70, set() { const c = crash(19); return t => { c.go(t); shoot(c.H.at(459.6, 5.0, .95), on(c.a, 0, .42, .1), lerp(34, 46, ramp(t, .3, 1.4)), { shake: .3 + ramp(t, .7, 1.3), t }); return { scene: c.S, focus: c.a.m.group.position, post: RACE }; }; } },
+  { id: '19-back', a: 68.5, b: 70, set() { const c = crash(19); return t => { c.go(t); shoot(c.H.at(459.6, 5.0, .95), on(c.a, 0, .42, .1), lerp(34, 46, ramp(t, .3, 1.4)), { shake: .3 + ramp(t, .7, 1.3), t, tall: { fov: 58 } }); return { scene: c.S, focus: c.a.m.group.position, post: RACE }; }; } },
   // ------------------------------------------------------------ V. Bastejkalns
   { id: '20-hairpin', a: 70, b: 73, set() {
     const H = bast(), S = H.W.scene; add(S, fx.points); const ks = [[andris, 7.6, -1.4, 1], [you, 4.6, -.2, 2], [ilze, 1.4, -2.0, 3], [juris, -2.2, -.6, 4]].map(([l, g, d, n]) => { const k = kart(l); k.dust = 2; const sl = t => .75 * ramp(64 + g + 9.8 * t, 62, 74); k.ride = t => ({ s: 64 + g + 9.8 * t, d: sway(d, n, .35)(t), yaw: -.36 * sl(t), slide: sl(t), del: .22 * sl(t) }); add(S, k); return k; });
-    return (t, dt) => { for (const k of ks) drive(H, k, t, dt); fx.update(dt); const s = 67 + 9.8 * t; shoot(H.at(88 + .6 * t, -6.2, 10.8 - 1.2 * t), H.at(s + 4, -.6, .3), 45, { roll: .06 - .05 * t, shake: .25, t }); return { scene: S, focus: H.at(s, 0), post: RACE }; };
+    return (t, dt) => { for (const k of ks) drive(H, k, t, dt); fx.update(dt); const s = 67 + 9.8 * t; shoot(H.at(88 + .6 * t, -6.2, 10.8 - 1.2 * t), H.at(s + 4, -.6, .3), 45, { roll: .06 - .05 * t, shake: .25, t, tall: { to: H.at(s + 2.5, -.8, .3), fov: 74 }, wide: { fov: 37 } }); return { scene: S, focus: H.at(s, 0), post: RACE }; };
   } },
   { id: '21-crowd', a: 73, b: 74.5, set() {
     const H = bast(), S = H.W.scene, k = kart(you), a = kart(andris); add(S, k, a, fx.points); const fans = Array.from({ length: 16 }, (_, i) => { const f = kid({ ...FRIENDS[i % 4], driver: ['toms', 'liga', 'edgars', 'dace', 'inga', 'maris', 'peteris'][i % 7], seed: 60 + i, girl: [1, 3, 4].includes(i % 7), a: ['#c8102e', '#2b5c9e', '#e2b33a', '#3f7d52', '#d9d2c0', '#7d4a86'][i % 6], lite: false, hat: ['cap', 'none', 'knit', 'none', 'cap'][i % 5], top: ['tee', 'knit', 'flannel'][i % 3] }, 'fan'); f.p = H.at(470.4 + i * .82 + (i % 3) * .15, 5.1 + (i % 2) * .75); f.i = i; add(S, f); return f; });
     k.ride = steady(467.6, 12.6, 1.2); a.ride = steady(463.6, 12.8, 2.6);
     return (t, dt) => { for (const q of [k, a]) drive(H, q, t, dt); fx.update(dt); const y = H.yaw(476); for (const f of fans) { const w = t * (9 + f.i % 3) + f.i * 1.9, h = Math.abs(Math.sin(t * 5.5 + f.i)) * .09; stride(f, t, { x: f.p.x, y: f.p.y + h, hop: h, z: f.p.z, yaw: y - Math.PI / 2 - .1 + Math.sin(f.i * 3) * .2, handL: V(.36 + .1 * Math.sin(w), .84, .04), handR: V(-.36 - .1 * Math.sin(w + 1), f.i % 4 === 2 ? -.1 : .84, .04), look: clamp((k.s - 475.6 - f.i * .8) * -.12, -.8, .8), tilt: Math.sin(w) * .04 }); }
-      const p = 474.5 + 2.4 * t; shoot(H.at(p, -3.3, .85), H.at(lerp(p, k.s, .55), 2.4, .95), 46, { shake: .6, t }); return { scene: S, focus: k.m.group.position, post: RACE }; };
+      const p = 474.5 + 2.4 * t; shoot(H.at(p, -3.3, .85), H.at(lerp(p, k.s, .55), 2.4, .95), 46, { shake: .6, t, tall: { fov: 68 } }); return { scene: S, focus: k.m.group.position, post: RACE }; };
   } },
   { id: '22-left', a: 74.5, b: 76, set() {
     const H = bast(), S = H.W.scene, k = kart(you), a = kart(andris), i = kart(ilze); add(S, k, a, i, fx.points); a.ride = steady(300, 14.2, .55); k.ride = steady(296.9, 14.5, -.65); i.ride = steady(289, 14, .8);
     a.act = (P, t) => { const q = ramp(t, .3, .6) * (1 - ramp(t, 1.15, 1.45)); P.look = -1.2 * q; P.twist = -.5 * q; };
-    return (t, dt) => { for (const q of [k, a, i]) drive(H, q, t, dt); fx.update(dt); shoot(H.at(a.s + 2.75, .75, .82), H.at(a.s - .8, .12, .62), 36, { shake: .7, t }); return { scene: S, focus: a.m.group.position, post: RACE }; };
+    return (t, dt) => { for (const q of [k, a, i]) drive(H, q, t, dt); fx.update(dt); shoot(H.at(a.s + 2.75, .75, .82), H.at(a.s - .8, .12, .62), 36, { shake: .7, t, tall: { to: H.at(a.s - .8, .24, .62), fov: 58 } }); return { scene: S, focus: a.m.group.position, post: RACE }; };
   } },
   { id: '23-level', a: 76, b: 79, set() {
     const H = bast(), S = H.W.scene, k = kart(you), a = kart(andris); add(S, k, a, fx.points); a.ride = t => ({ s: 392 + 14 * t, d: .56 + .1 * Math.sin(t * 2.3) }); k.ride = t => ({ s: 391.1 + 14 * t + .95 * ease(t / 2.6), d: -.52 + .1 * Math.sin(t * 2.3 + 1) }); for (const q of [k, a]) q.act = P => { P.look = 0; P.headPitch += .06; };
-    return (t, dt) => { for (const q of [k, a]) drive(H, q, t, dt); fx.update(dt); const s = 392 + 14 * t; shoot(H.at(s + 3.5 - .3 * t, .1 + .5 * Math.sin(t * .8), .5), H.at(s, 0, .5), 42, { shake: .8, t }); return { scene: S, focus: a.m.group.position, post: RACE }; };
+    return (t, dt) => { for (const q of [k, a]) drive(H, q, t, dt); fx.update(dt); const s = 392 + 14 * t; shoot(H.at(s + 3.5 - .3 * t, .1 + .5 * Math.sin(t * .8), .5), H.at(s, 0, .5), 42, { shake: .8, t, tall: { fov: 58 + 8 * t } }); return { scene: S, focus: a.m.group.position, post: RACE }; };
   } },
   { id: '24-finis', a: 79, b: 80.5, set() {
     const H = bast(), S = H.W.scene, k = kart(you), a = kart(andris); H.cityAt(H.yaw(540), 60); add(S, k, a, fx.points); const v = 14.5, end = 1.5; a.ride = t => ({ s: 503.4 - v * (end - t), d: .75 }); k.ride = t => ({ s: 503.42 - v * (end - t), d: -.75 });
@@ -219,7 +219,7 @@ export const SHOTS = [
   // ------------------------------------------------------------ coda
   { id: '26a-coast', a: 82, b: 84, set() {
     const H = bast(), S = H.W.scene; H.cityAt(H.yaw(540)); add(S, fx.points); const ks = [[you, 516.5, -.9, 1], [andris, 517.4, .7, 2], [ilze, 513.6, -2.4, 3], [juris, 512.3, 1.9, 4]].map(([l, e, d, n]) => { const k = kart(l); k.ride = t => ({ s: e - 1.35 * Math.max(0, 2.1 - t) ** 2, d, brake: t < 1.6 }); k.act = P => { P.headPitch -= .1; P.look = [0, .5, -.5, .5, -.3][n] * ease(1); }; add(S, k); return k; });
-    return (t, dt) => { for (const q of ks) drive(H, q, t, dt); fx.update(dt); shoot(H.at(521.5, 1.3 - .1 * t, 1.0), H.at(513, -1.6, 1.25), 44, { shake: .2, t }); return { scene: S, focus: H.at(514, 0), post: RACE }; };
+    return (t, dt) => { for (const q of ks) drive(H, q, t, dt); fx.update(dt); shoot(H.at(521.5, 1.3 - .1 * t, 1.0), H.at(513, -1.6, 1.25), 44, { shake: .2, t, tall: { to: H.at(513, -.5, 1.25), fov: 64 } }); return { scene: S, focus: H.at(514, 0), post: RACE }; };
   } },
   { id: '26b-argue', a: 84, b: 86, set() {
     const H = bast(), S = H.W.scene, me = empty(kart(you)), rest = [[andris, 514.6, 1.9, .5], [ilze, 512.6, -2.9, -.5], [juris, 510.8, 1.2, .2]].map(([l, s, d, yaw]) => { const k = empty(kart(l)); k.ride = () => ({ s, d, yaw }); add(S, k); return k; });
@@ -229,7 +229,7 @@ export const SHOTS = [
     return (t, dt) => {
       for (const q of [me, ...rest]) drive(H, q, t, dt); const sp = 15 * (1 - Math.exp(-(t + .4) * .42)) / .42; for (const w of me.m.wheels) w.rotation.x = sp;
       for (const f of who) { const e = [1, .9, .55, .35][f.i], w = t * [6.2, 5.3, 7, 3][f.i] + f.i * 2, up = (Math.sin(w) * .5 + .5) * e; stride(f, t, { x: f.p.x, y: f.p.y, z: f.p.z, yaw: f.a, handL: V(.3 + .08 * up, -.05 + .45 * up, .16 + .16 * up), handR: V(-.3 - .1 * (1 - up) * e, -.05 + .5 * (1 - up) * e, .16 + .2 * (1 - up) * e), nod: .06 * Math.sin(w * 1.3), look: .25 * Math.sin(w * .5), tilt: .04 * Math.sin(w), lean: .06 * e }); }
-      shoot(H.at(521.5, .2 - .08 * t, .5), H.at(514.6, -.3, .92), 46, { shake: .2, t }); return { scene: S, focus: H.at(560, 0), post: RACE };
+      shoot(H.at(521.5, .2 - .08 * t, .5), H.at(514.6, -.3, .92), 46, { shake: .2, t, tall: { to: H.at(514.6, 1.1, 1), fov: 74 } }); return { scene: S, focus: H.at(560, 0), post: RACE };
     };
   } },
   { id: '27-up', a: 86, b: 92, set() {
@@ -240,7 +240,7 @@ export const SHOTS = [
         stride(k.f, t, { x: p.x, y: p.y, z: p.z, yaw: y, v, step: .5, t0: k.i * .5, lean: .13, look: k.i ? .5 * Math.sin(t * .9 + k.s0) : -.45 * Math.sin(t * .8 + k.s0), [k.i ? 'handL' : 'handR']: fist });
         const c = H.at(s + 1.75 + k.L / 2, k.d0 + (k.i ? .12 : -.12)), G = k.m.group, hy = (o) => H.ground(c.x + Math.sin(y) * o, c.z + Math.cos(y) * o, s + 2); G.position.set(c.x, (hy(k.L / 2) + hy(-k.L / 2)) / 2, c.z); G.rotation.set(Math.atan2(hy(-k.L / 2) - hy(k.L / 2), k.L), y, 0, 'YXZ'); G.updateMatrixWorld(true);
         const h = bone(k.f.m.group, (k.i ? 'Left' : 'Right') + 'HandMiddle1'), q = k.m.kid.group.worldToLocal(h); k.hold = { L: q.clone().add(V(.01, 0, 0)), R: q.clone().add(V(-.01, 0, 0)), slack: .1 }; k.spin += v * dt / k.r; k.m.update(Math.sin(t * 1.7 + k.s0) * .05, k.spin, { dt, t, speed: 1, hold: k.hold }); }
-      shoot(H.at(79.4 - .55 * t, .15, 1.15 + .22 * t), H.at(66 - .7 * t, .05, 1.35 + .12 * t), 37, { shake: .15, t }); return { scene: S, focus: H.at(60, 0), post: RACE };
+      shoot(H.at(79.4 - .55 * t, .15, 1.15 + .22 * t), H.at(66 - .7 * t, .05, 1.35 + .12 * t), 37, { shake: .15, t, tall: { fov: 64 } }); return { scene: S, focus: H.at(60, 0), post: RACE };
     };
   } },
 ];
