@@ -7,6 +7,7 @@ import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { clone } from 'three/addons/utils/SkeletonUtils.js';
 import { press } from './hats.js';
 import { wear, twoBraids, iron, undercoat, setLegs, hasLegs, TOPS } from './clothes.js';
+import { COATS, mittens } from './winter.js';
 
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z), Q = () => new THREE.Quaternion();
 const PALM_ = .065, SOLE_ = .058; // how far the grip sits past the wrist, and the foot target past the ankle
@@ -62,7 +63,7 @@ function slighter(scene) {
 export const isGirl = look => look.driver && look.driver !== true ? GIRLS.has(look.driver) : !!look.girl;
 
 /** Whether a look's model has what its `top` is made from. */
-export const canWear = look => (look.top !== 'dress' || hasLegs()) && (TOPS[look.top] || []).every(n => sources.get(keyOf(look))?.getObjectByName(n));
+export const canWear = look => (look.top !== 'dress' || hasLegs()) && (COATS.includes(look.top) ? hasDriver(look) : (TOPS[look.top] || []).every(n => sources.get(keyOf(look))?.getObjectByName(n))); // (what a winter coat is made of can be borrowed)
 
 export const hasDriver = look => sources.has(keyOf(look));
 /** Settles once the rivals and the crowd are in; the garage only needs the player. */
@@ -121,8 +122,26 @@ function scalped(key, skin, hair, head, colour, unit) {
   g.setAttribute('color', new THREE.BufferAttribute(c, 3)); return g;
 }
 
+const lent = new Map();
+/** Most of the big models come with only one top. For winter clothes, which are cut from a sweater, the others borrow one: from the kid most like them, taken in to fit, bone by bone. */
+function borrow(key, model) {
+  if (!lent.has(key)) {
+    const me = shape(sources.get(key)) || {}, girl = GIRLS.has(key.replace('-lite', '')), full = s => s.getObjectByName('knit')?.isSkinnedMesh && s.getObjectByName('knitSleeves')?.isSkinnedMesh, odd = k => Math.abs((shape(sources.get(k))?.girth || 1) - (me.girth || 1)) + (k.endsWith('-lite') !== key.endsWith('-lite') ? 1 : 0);
+    const from = [...sources.keys()].filter(k => !k.startsWith('hair-') && GIRLS.has(k.replace('-lite', '')) === girl && k !== 'kid' && k !== 'kid-girl' && full(sources.get(k))).sort((a, b) => odd(a) - odd(b))[0], jeans = sources.get(key).getObjectByName('jeans');
+    for (const k of [from, key]) sources.get(k)?.updateMatrixWorld(true);
+    lent.set(key, !from || !jeans ? null : ['knit', 'knitSleeves'].map(n => {
+      const src = sources.get(from).getObjectByName(n), A = src.skeleton.bones, by = Object.fromEntries(jeans.skeleton.bones.map((b, i) => [b.name, i])), size = (me.size || 1) / (shape(sources.get(from))?.size || 1), put = b => new THREE.Matrix4().compose(b.getWorldPosition(V()), b.getWorldQuaternion(Q()), V(1, 1, 1));
+      const metres = (o, m = new THREE.Matrix4()) => m.multiplyMatrices(o.skeleton.bones[0].matrixWorld, o.skeleton.boneInverses[0]), back = metres(jeans).invert(), M = A.map(b => put(jeans.skeleton.bones[by[b.name]]).multiply(new THREE.Matrix4().makeScale(size, size, size)).multiply(put(b).invert()).multiply(metres(src)).premultiply(back));
+      const g = src.geometry.clone(), P = src.geometry.attributes.position, I = g.attributes.skinIndex, W = g.attributes.skinWeight, out = new Float32Array(P.count * 3), idx = new Uint16Array(P.count * 4), v = V(), sum = V();
+      for (let i = 0; i < P.count; i++) { sum.set(0, 0, 0); let w = 0; for (let c = 0; c < 4; c++) { const j = I.getComponent(i, c), k = W.getComponent(i, c); idx[i * 4 + c] = by[A[j].name]; if (k) { sum.addScaledVector(v.fromBufferAttribute(P, i).applyMatrix4(M[j]), k); w += k; } } sum.divideScalar(w || 1).toArray(out, i * 3); }
+      g.setAttribute('position', new THREE.BufferAttribute(out, 3)); g.setAttribute('skinIndex', new THREE.BufferAttribute(idx, 4)); return [n, g];
+    }));
+  }
+  const like = model.getObjectByName('jeans'); for (const [n, g] of lent.get(key) || []) { const o = new THREE.SkinnedMesh(g, like.material); o.name = n; o.position.copy(like.position); o.quaternion.copy(like.quaternion); o.scale.copy(like.scale); like.parent.add(o); o.bind(like.skeleton, like.bindMatrix); }
+}
+
 /** Same interface as makeKid: {group, pose, head, dispose}. Two extras in the pose: `hips` tilts the pelvis, and with
- *  `sole` (the way the soles face) the feet targets are the ankles, so a foot can be planted on something.
+ *  `sole` (the way the soles face) the feet targets are the ankles, so a foot can be planted on something; toeL, toeR, soleL, soleR, kneeOutL and kneeOutR are for one leg.
  *   mats: {shirt, denim} and maybe {knit, knitSleeves, collar}
  *  for a look whose `top` is 'knit' or 'flannel'; dress(head) adds the headgear, in metres for a head of size 1. */
 export function makeDriver(look, mats, dress) {
@@ -142,7 +161,8 @@ export function makeDriver(look, mats, dress) {
     hairKey = cut;
     const coat = undercoat(key, cut, skin, wig.geometry, skull, build.unit); coat.material.color.copy(colour); own.push(coat.material); skin.parent.add(coat);
   }
-  const has = n => !!model.getObjectByName(n), own_ = TOPS[look.top]?.every(has), top = own_ ? look.top : look.top === 'flannel' && has('collar') ? 'flannel' : has('knit') && (look.top === 'knit' || !has('tee')) ? 'knit' : 'tee', hidden = { tee: ['knit', 'knitSleeves', 'collar'], knit: ['tee', 'arms', 'collar'], flannel: ['tee', 'arms'], cardigan: ['arms', 'collar'], dress: ['knit', 'knitSleeves', 'collar'], overalls: ['knit', 'knitSleeves', 'collar'] }[top];
+  if (COATS.includes(look.top) && !model.getObjectByName('knitSleeves')) borrow(key, model);
+  const has = n => !!model.getObjectByName(n), own_ = TOPS[look.top]?.every(has), top = own_ ? look.top : look.top === 'flannel' && has('collar') ? 'flannel' : has('knit') && (look.top === 'knit' || !has('tee')) ? 'knit' : 'tee', hidden = { tee: ['knit', 'knitSleeves', 'collar'], knit: ['tee', 'arms', 'collar'], flannel: ['tee', 'arms'], cardigan: ['arms', 'collar'], dress: ['knit', 'knitSleeves', 'collar'], overalls: ['knit', 'knitSleeves', 'collar'] }[top] || ['tee', 'arms', 'collar'];
   model.traverse(o => {
     if (!o.isMesh) return; if (hidden.includes(o.name)) { o.visible = false; return; } if (mats[o.name]) o.material = mats[o.name];
     o.castShadow = o.receiveShadow = true; o.frustumCulled = false;
@@ -154,7 +174,7 @@ export function makeDriver(look, mats, dress) {
   });
   // headgear hangs from the skull, upright in the rest pose
   const head = new THREE.Group(); head.quaternion.copy(rest.Head).invert(); head.position.copy(skull).sub(at.Head).applyQuaternion(head.quaternion); B.Head.add(head); head.scale.setScalar(SCALE * hs); dress(head);
-  wear({ look: { ...look, top }, model, build, at, key, bones: B, rest, head, skull, inHead: SCALE * hs, mats, own });
+  const worn = wear({ look: { ...look, top }, model, build, at, key, bones: B, rest, head, skull, inHead: SCALE * hs, mats, own });
 
   // Bones are turned in the driver's own space, parents first.
   const now = {}, q = Q(), e = new THREE.Euler();
@@ -176,6 +196,7 @@ export function makeDriver(look, mats, dress) {
     l.grip = V(); for (const f of ['Middle', 'Ring']) for (const i of [1, 3]) l.grip.add(hand.worldToLocal(B[`${S}Hand${f}${i}`].getWorldPosition(V()))); inRest(l.grip.multiplyScalar(.25));
     l.across = knuckle('Pinky').clone().sub(knuckle('Index')).normalize(); l.H = inv(dir(S + 'Hand', S + 'HandMiddle1'), l.across);
   }
+  if (COATS.includes(top)) mittens({ model, bones: B, key, look, mine: x => (own.push(x), x), size: build.size });
   const d = V(), pv = V(), j = V(), up = V(), lo = V(), R1 = Q(), R2 = Q(), R3 = Q(), sh = V(), bend = Q(), full = Q(), tilt = Q(), hip = V(), t = V();
   const solve = (a, b, l1, l2, pole) => { // leaves the two bone directions in up and lo, and the joint's side in pv
     d.subVectors(b, a); const n = THREE.MathUtils.clamp(d.length(), .05, l1 + l2 - .002); d.normalize();
@@ -183,23 +204,27 @@ export function makeDriver(look, mats, dress) {
     j.copy(a).addScaledVector(d, u).addScaledVector(pv, h); up.subVectors(j, a); lo.copy(a).addScaledVector(d, n).sub(j);
   };
   const SP = ['Spine', 'Spine1', 'Spine2'], spOff = [at.Spine.clone().sub(hips), at.Spine1.clone().sub(at.Spine), at.Spine2.clone().sub(at.Spine1)], pole = V(), front = V(0, 1, .25), down = V(0, -.6, 0);
+  /** Where the legs will be in pose p, without moving anything: fills p.hipL, p.kneeL, p.hipR and p.kneeR, in the kid's own space. */
+  function legs(p) { tilt.setFromEuler(e.set(p.hips || 0, 0, 0)); for (const [k, s] of [['L', 1], ['R', -1]]) { leg(p, k, s); p['hip' + k].copy(hip); p['knee' + k].copy(j); } }
+  const leg = (p, k, s) => { const l = LIMB[k]; hip.copy(l.hip).applyQuaternion(tilt).y += lift; solve(hip, p['foot' + k], l.l1, p['sole' + k] || p.sole ? l.l2 : l.l2 + SOLE, pole.set(s * (p['kneeOut' + k] ?? p.kneeOut ?? .25), p.kneeUp ?? 1, p.kneeFwd ?? .2)); };
   function pose(p) {
     full.setFromEuler(e.set(p.pitch || 0, p.twist || 0, p.lean || 0)); tilt.setFromEuler(e.set(p.hips || 0, 0, 0)); turn('Hips', '', tilt);
     sh.set(0, lift, 0); SP.forEach((n, i) => { t.copy(spOff[i]).applyQuaternion(i ? bend : tilt); sh.add(t); bend.copy(tilt).slerp(full, (i + 1) / 3); turn(n, i ? SP[i - 1] : 'Hips', bend); });
     const chest = pose.c.copy(sh);
     R1.setFromEuler(e.set(p.headPitch ?? -(p.pitch || 0) * .8, p.look || 0, -(p.lean || 0) * .8)); R1.premultiply(full); R2.copy(full).slerp(R1, .4); turn('Neck', 'Spine2', R2); turn('Head', 'Neck', R1);
     for (const [k, s] of [['L', 1], ['R', -1]]) {
-      const l = LIMB[k]; turn(l.shoulder, 'Spine2', full); sh.copy(l.shOff).add(l.armOff).applyQuaternion(full).add(chest);
+      const l = LIMB[k], soleOf = p['sole' + k] || p.sole; turn(l.shoulder, 'Spine2', full); sh.copy(l.shOff).add(l.armOff).applyQuaternion(full).add(chest);
       solve(sh, p['hand' + k], l.a1, l.a2, pole.set(s * .8, -1, -.35));
       turn(l.arm[0], l.shoulder, basis(up, pv, R1).multiply(l.A1)); basis(lo, pv, R2).multiply(l.A2);
       if (p['rope' + k]) { // roll the fist so the rope comes in under the little finger and leaves by the thumb; the forearm shares the roll
         basis(lo, t.copy(p['rope' + k]).add(down), R3).multiply(l.H); lo.normalize(); t.set(0, 0, -1).applyQuaternion(R3).addScaledVector(pv, 1); basis(lo, t, R2).multiply(l.A2); turn(l.arm[1], l.arm[0], R2); turn(l.arm[2], l.arm[1], R3);
         p['grip' + k].copy(l.grip).applyQuaternion(R3).add(t.copy(sh).add(up)).addScaledVector(lo, l.a2 - PALM); p['ax' + k].copy(l.across).applyQuaternion(R3);
       } else { turn(l.arm[1], l.arm[0], R2); turn(l.arm[2], l.arm[1], R2); }
-      hip.copy(l.hip).applyQuaternion(tilt).y += lift; solve(hip, p['foot' + k], l.l1, p.sole ? l.l2 : l.l2 + SOLE, pole.set(s * (p.kneeOut ?? .25), p.kneeUp ?? 1, p.kneeFwd ?? .2));
-      turn(l.leg[0], 'Hips', basis(up, pv, R1).multiply(l.L1)); turn(l.leg[1], l.leg[0], basis(lo, pv, R2).multiply(l.L2)); turn(l.leg[2], l.leg[1], basis(p.sole || lo, p.toe || front, R3).multiply(l.F));
+      leg(p, k, s);
+      turn(l.leg[0], 'Hips', basis(up, pv, R1).multiply(l.L1)); turn(l.leg[1], l.leg[0], basis(lo, pv, R2).multiply(l.L2)); turn(l.leg[2], l.leg[1], basis(soleOf || lo, p['toe' + k] || p.toe || front, R3).multiply(l.F));
     }
+    worn?.drape?.(group);
   }
   pose.c = V();
-  return { group, pose, head, seated: true, dispose() { model.traverse(o => o.skeleton?.dispose()); for (const x of own) x.dispose(); } };
+  return { group, pose, legs, head, seated: true, wind: worn?.wind,  dispose() { model.traverse(o => o.skeleton?.dispose()); for (const x of own) x.dispose(); } };
 }

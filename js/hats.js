@@ -5,6 +5,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { clamp, lerp, mulberry32 } from './sim.js';
 import { tex, canvasTex, tiled } from './assets.js';
+import { grow, furMaterial } from './fur.js';
 
 const PI = Math.PI, HALF = PI / 2, DOWN = .1; // below the widest part the form goes straight down, DOWN metres to a radian
 /** Half width, height of the crown, reach to the front and back, and middle: the skinned heads with their hair pressed flat, and the modelled ones. */
@@ -19,7 +20,7 @@ const phiAt = (F, q, o = 0, y = q + (F.up || 0)) => y > 0 ? Math.acos(Math.min(1
 
 // Where each hat ends, as heights at angles from the face round to the back.
 const line = pts => az => { const q = Math.abs(az); for (let i = 1; i < pts.length; i++) if (q <= pts[i][0]) return lerp(pts[i - 1][1], pts[i][1], smooth(q, pts[i - 1][0], pts[i][0])); return pts.at(-1)[1]; };
-export const EDGE = { helmet: line([[0, .02], [.8, .017], [1.38, -.072], [PI, -.066]]), cap: line([[0, .016], [1.5, .001], [PI, -.02]]), knit: line([[0, .006], [1.5, -.03], [PI, -.046]]) };
+export const EDGE = { helmet: line([[0, .02], [.8, .017], [1.38, -.072], [PI, -.066]]), cap: line([[0, .016], [1.5, .001], [PI, -.02]]), knit: line([[0, .006], [1.5, -.03], [PI, -.046]]), ushanka: line([[0, .004], [.9, .0], [1.35, -.055], [PI, -.062]]) };
 
 const SKIN = .93, TIE = .045; // how far out the scalp is, as a part of the form; height at which plaits and ponytails are tied
 /** Moves a point of the hair, given in the hat's space, to where it lies with that hat on: flat on the skull under it, and free again further down.
@@ -59,13 +60,13 @@ const cord = (F, n, where, o, w, t, k = 10) => cloth(n, k, (az, v, p) => { const
 // ---------------------------------------------------------------- wool
 /** Height of stockinette at (x, y) in one stitch: two legs of yarn that meet in a V. */
 const stitch = (x, y) => { const h = Math.abs(x - .5) * 2, q = y - h * .8 - Math.floor(y - h * .8); return Math.pow(Math.max(0, Math.sin(PI * q)), .55) * Math.pow(Math.max(0, Math.sin(PI * clamp(h, .001, .999))), .5); };
-const stitchNormals = () => once('stitchN', () => {
+export const stitchNormals = () => once('stitchN', () => {
   const S = 64, d = new Uint8Array(S * S * 4), H = (x, y) => stitch(((x + S) % S + .5) / S, ((y + S) % S + .5) / S), v = new THREE.Vector3();
   for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) { v.set((H(x - 1, y) - H(x + 1, y)) * 3.2, (H(x, y - 1) - H(x, y + 1)) * 3.2, 1).normalize(); d.set([v.x * 127 + 128, v.y * 127 + 128, v.z * 127 + 128, 255], (y * S + x) * 4); }
   const t = new THREE.DataTexture(d, S, S); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true; t.anisotropy = 8; t.needsUpdate = true; return t;
 });
 /** cols by rows of stitches, colour(x, y) picks the yarn; row 0 is at the bottom. */
-function woolMap(cols, rows, S, colour) {
+export function woolMap(cols, rows, S, colour) {
   const tile = {}, yarn = c => tile[c] ||= (() => { // one stitch of this yarn, with its shadows
     const k = document.createElement('canvas'); k.width = k.height = S; const g = k.getContext('2d'), im = g.createImageData(S, S), q = new THREE.Color(c).convertLinearToSRGB();
     for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) { const h = stitch((x + .5) / S, 1 - (y + .5) / S), l = .5 + .56 * h; im.data.set([q.r * 255 * l, q.g * 255 * l, q.b * 255 * l, 255], (y * S + x) * 4); } g.putImageData(im, 0, 0); return k;
@@ -75,7 +76,7 @@ function woolMap(cols, rows, S, colour) {
     const r = mulberry32(8); for (let i = 0; i < cols * rows / 2; i++) { g.strokeStyle = r() < .5 ? 'rgba(255,255,255,.13)' : 'rgba(0,0,0,.1)'; g.lineWidth = .7; const x = r() * w, y = r() * h; g.beginPath(); g.moveTo(x, y); g.quadraticCurveTo(x + (r() - .5) * S, y + (r() - .5) * S, x + (r() - .5) * S * 2, y + (r() - .5) * S * 2); g.stroke(); } // stray fibres
   }, true);
 }
-const wool = o => new THREE.MeshPhysicalMaterial({ roughness: 1, sheen: .5, sheenRoughness: .6, sheenColor: new THREE.Color('#fff6ea').multiplyScalar(.35), ...o });
+export const wool = o => new THREE.MeshPhysicalMaterial({ roughness: 1, sheen: .5, sheenRoughness: .6, sheenColor: new THREE.Color('#fff6ea').multiplyScalar(.35), ...o });
 /** The auseklis, the eight-pointed star of Latvian mittens. */
 export const star = (x, y) => { const p = Math.abs(x), q = Math.abs(y), m = Math.max(p, q), n = Math.min(p, q); return n > 0 && n < m && n <= 8 - m; };
 const COLS = 96, ROWS = 36; // of a beanie; the cuff hides the lowest rows
@@ -163,9 +164,23 @@ function helmet(look, form, key, add, own, m) {
   add(once('glens' + key, () => merge([-1, 1].map(s => at2(new THREE.SphereGeometry(1, seg, 10, 0, 2 * PI, 0, HALF).rotateX(HALF).scale(.0245, .0204, .0045), s, .0095)))), once('lensM', () => new THREE.MeshPhysicalMaterial({ color: '#2b2115', roughness: .06, metalness: .35, clearcoat: 1, clearcoatRoughness: .03, envMapIntensity: 1.6 })));
 }
 
+// ---------------------------------------------------------------- the fur hat with ear flaps
+function ushanka(look, F, key, add, own) {
+  const { a, b } = look, lite = !!look.lite, n = lite ? 40 : 88, end = az => phiAt(F, EDGE.ushanka(az)), fur = once('ushankaFur', () => furMaterial('#7a5a40', [230, 26])), layers = lite ? 7 : 16;
+  const cover = own(`ushanka${a}`, () => new THREE.MeshStandardMaterial({ color: a, roughness: .85, side: THREE.DoubleSide, normalMap: tiled(tex.hessian_230.nor, 9, 5), normalScale: new THREE.Vector2(.35, .35) }));
+  add(once('ushanka' + key, () => cloth(n, lite ? 14 : 28, (az, v, p) => { const phi = v * end(az), seam = Math.min(Math.abs(Math.sin(az)), Math.abs(Math.cos(az))) * Math.sin(Math.min(phi, HALF)); at(F, az, phi, .016 - .003 * Math.exp(-((seam / .05) ** 2)), p); p.y += .012 * (1 - v) ** 2; })), cover);
+  // a roll of fur all round, high on the brow
+  add(once('ushankaRoll' + key, () => grow(cord(F, n, az => end(az) - .24 - .10 * smooth(Math.cos(az), .3, 1), .017, .021 + .0, .0085, lite ? 8 : 14), .0125, layers)), fur);
+  // the flaps, down over the ears, and the strings that would tie them up
+  const flap = s => cloth(lite ? 18 : 34, lite ? 6 : 12, (t, v, p) => { // an oval cushion laid on the side of the head
+    const e = Math.sin(t) , c = Math.cos(t), r = Math.sin(v * PI), front = Math.cos(v * PI), az = s * (1.62 - e * r * .42), y = -.052 - c * r * .047 - .0; at(F, az, phiAt(F, 0, 0, y), .011 + front * .0065, p); if (y < -.05) p.x -= s * (-.05 - y) * .16; });
+  add(once('ushankaFlaps' + key, () => merge([flap(1), flap(-1)].map(g => { const q = g.toNonIndexed(); return q; }))), cover); add(once('ushankaFlapFur' + key, () => grow(merge([flap(1), flap(-1)]), .0125, layers)), once('ushankaFlapM', () => furMaterial('#7a5a40', [90, 60])));
+  add(once('ushankaStrings' + key, () => merge([1, -1].map(s => { const o = at(F, s * 1.62, phiAt(F, 0, 0, -.1), .006); return new THREE.TubeGeometry(new THREE.CatmullRomCurve3([o, o.clone().add(new THREE.Vector3(s * .004, -.03, .006)), o.clone().add(new THREE.Vector3(-s * .004, -.062, .002))]), 8, .0017, 6); }))), own(`string${b}`, () => new THREE.MeshStandardMaterial({ color: b, roughness: 1 })));
+}
+
 /** Puts look.hat on a head: `head` is a group at the middle of the skull. mine(x) hands x to the kid, to go when the kid goes; those beside the road share. */
 export function headgear(look, head, { m, mine, form = 'real' }) {
   const hat = look.hat || 'helmet', F = FORMS[form], key = form + (look.lite ? 'lite' : ''); if (hat === 'none') return;
   const own = (k, f) => look.lite ? once('m' + k, f) : mine(f()), add = (g, mat) => { if (mat !== m.steel) mat.shadowSide = THREE.DoubleSide; /* cast from the outside too: from the inside alone, light gets in between a brim and the brow */ const o = new THREE.Mesh(g, mat); o.name = 'hat'; o.castShadow = o.receiveShadow = true; head.add(o); return o; };
-  ({ helmet, cap, knit: beanie })[hat](look, F, key, add, own, m);
+  ({ helmet, cap, knit: beanie, ushanka })[hat](look, F, key, add, own, m);
 }

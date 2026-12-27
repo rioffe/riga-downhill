@@ -5,6 +5,7 @@ import { kartStats, clamp, lerp, mulberry32 } from './sim.js';
 import { tex, canvasTex, tiled, pbr } from './assets.js';
 import { makeDriver, hasDriver, buildOf, canWear } from './driver.js';
 import { headgear, star } from './hats.js';
+import { makeSled } from './sled.js';
 
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 const R = Math.random;
@@ -146,7 +147,7 @@ const plaidBody = (a, b, px) => canvasTex(px, px / 2, (g, w, h) => {
 
 /** look: {a, b, num, hat, seed, girl, driver, top, knit}. Origin at the hips; `pose` places hands and feet in the kid's own space. */
 export function makeKid(look) {
-  if (!canWear(look)) look = { ...look, top: look.top === 'cardigan' ? 'knit' : hasDriver(look) ? 'flannel' : 'tee' };
+  if (!canWear(look)) look = { ...look, top: look.top === 'cardigan' || look.winter ? 'knit' : hasDriver(look) ? 'flannel' : 'tee' };
   const m = materials(), rnd = mulberry32((look.seed || 1) * 331), skin = SKIN[rnd() * 3 | 0], hair = look.hair || HAIR[rnd() * HAIR.length | 0], cut = look.hat !== 'none' && !['crew', 'tail'].includes(look.cut) ? (look.girl ? 'braid' : 'crew') : CUTS[look.cut] ? look.cut : look.girl ? 'braid' : 'crew', own = []; // modelled hair can't be pressed under a hat, so there it is a plain cut
   const mine = x => (own.push(x), x), root = new THREE.Group(), torso = new THREE.Group(), head = new THREE.Group();
   root.add(torso); head.position.set(0, .505, -.005); torso.add(head);
@@ -157,7 +158,7 @@ export function makeKid(look) {
     shirt.side = THREE.DoubleSide;
     // fabrics; people beside the road share theirs
     const cloth = (key, make, o) => look.lite ? once('cloth' + key, () => fabric(make(), o)) : mine(fabric(make(), o)), fabric = (map, o) => new THREE.MeshStandardMaterial({ map, roughness: .95, side: THREE.DoubleSide, ...o }), { a, b } = look, kn = look.knit || 'star';
-    const wear = look.top === 'knit' || look.top === 'cardigan' ? { knit: cloth(`knit${a}${b}${kn}`, () => knitBody(a, b, kn, look.lite ? 512 : 1024)), knitSleeves: cloth('sleeve' + a, () => knitTile(a)) }
+    const wear = ['knit', 'cardigan', 'nordic'].includes(look.top) ? { knit: cloth(`knit${a}${b}${kn}`, () => knitBody(a, b, kn, look.lite ? 512 : 1024)), knitSleeves: cloth('sleeve' + a, () => knitTile(a)) }
       : look.top === 'flannel' ? { knit: cloth(`plaid${a}${b}`, () => plaidBody(a, b, look.lite ? 512 : 1024)), knitSleeves: cloth(`tile${a}${b}`, () => plaidTile(a, b)), collar: cloth(`tile${a}${b}`, () => plaidTile(a, b)) } : {};
     const d = makeDriver(look, { shirt, denim: m.jeans[look.driver === true ? 0 : (look.seed || 0) % 4], ...wear }, h => { if (look.glasses) glasses(h, m); headgear(look, h, { m, mine }); });
     if (d) return { ...d, dispose() { d.dispose(); for (const x of own) { x.map?.dispose(); x.normalMap?.dispose(); x.dispose(); } } };
@@ -231,7 +232,7 @@ const strokes = (g, x, y, w, h, col) => { // brush-painted fill: ridges, thin sp
 const scuffs = (g, w, h, n) => { for (let i = 0; i < n; i++) { g.save(); g.translate(R() * w, R() * h); g.rotate(R() * 6.28); g.fillStyle = R() < .6 ? 'rgba(200,160,105,.75)' : 'rgba(40,28,18,.35)'; g.beginPath(); g.ellipse(0, 0, 1 + R() * 9, .6 + R() * 1.8, 0, 0, 6.3); g.fill(); g.restore(); } };
 const roundel = (g, x, y, r, num) => { g.fillStyle = '#f3eee0'; g.beginPath(); for (let i = 0; i <= 40; i++) { const a = i / 40 * 6.283, q = r * (1 + Math.sin(i * 2.4) * .012); g.lineTo(x + Math.cos(a) * q, y + Math.sin(a) * q); } g.fill(); g.fillStyle = '#141414'; g.font = `900 ${r * 1.3}px Impact, "Arial Black", sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(String(num), x, y + r * .06); };
 
-function deckTexture(c) {
+export function deckTexture(c) {
   return canvasTex(512, 1024, (g, w, h) => {
     g.drawImage(tex.plywood.diff.image, 0, 0, w, w); g.drawImage(tex.plywood.diff.image, 0, w, w, w); g.fillStyle = 'rgba(255,205,130,.25)'; g.fillRect(0, 0, w, h);
     strokes(g, 14, 12, w - 28, h - 24, c.a);
@@ -244,7 +245,7 @@ function deckTexture(c) {
     for (const [x, y] of [[40, 60], [w - 40, 60], [40, h - 90], [w - 40, h - 90], [cx, h - 230]]) { g.fillStyle = '#2b2723'; g.beginPath(); g.arc(x, y, 6, 0, 7); g.fill(); g.fillStyle = '#9b9a94'; g.beginPath(); g.arc(x - 1, y - 1, 4, 0, 7); g.fill(); }
   });
 }
-function plateTexture(c) {
+export function plateTexture(c) {
   return canvasTex(512, 384, (g, w, h) => {
     g.drawImage(tex.plywood.diff.image, 0, 0, w, w); strokes(g, 10, 10, w - 20, h - 20, c.b); strokes(g, 10, h - 74, w - 20, 40, c.a); roundel(g, w / 2, h / 2 - 28, 118, c.num); scuffs(g, w, h, 60);
   });
@@ -255,7 +256,7 @@ function noseTexture(c) {
 const _a = V(), _b = V(), _c = V();
 // A steering rope: tied to the axle, up to the fist, through it, and a short tail hanging out past the thumb.
 const SPAN = 14, HOLD = 3, TAIL = 9, RINGS = SPAN + HOLD + TAIL, SIDES = 7, ROPE_R = .0075;
-function ropeGeometry() {
+export function ropeGeometry() {
   const g = new THREE.BufferGeometry(), n = RINGS * (SIDES + 1), uv = new Float32Array(n * 2), idx = [];
   for (let i = 0; i < RINGS; i++) for (let j = 0; j <= SIDES; j++) {
     const o = i * (SIDES + 1) + j; uv[o * 2] = j / SIDES; uv[o * 2 + 1] = i < SPAN ? i : SPAN + (i - SPAN) * .7;
@@ -264,13 +265,15 @@ function ropeGeometry() {
   g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(n * 3), 3)); g.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(n * 3), 3)); g.setAttribute('uv', new THREE.BufferAttribute(uv, 2)); g.setIndex(idx); return g;
 }
 const ropePts = Array.from({ length: RINGS }, () => V());
-/** e: knot on the axle, h: middle of the fist, ax: unit vector through the fist towards the axle side, sag: dip in the middle, end: where the tail hangs to. */
-function layRope(m, e, h, ax, sag, end) {
+/** e: knot on the axle, h: middle of the fist, ax: unit vector through the fist towards the axle side, sag: dip in the middle, end: where the tail hangs to.
+ *  clear(points, from, to), if given, moves the points in between out of whatever is in their way; the tail then ends level, to meet the other hand's. */
+export function layRope(m, e, h, ax, sag, end, clear) {
   const P = ropePts, half = .034;
   _a.copy(h).addScaledVector(ax, half); _b.copy(h).addScaledVector(ax, -half); _c.copy(_b).addScaledVector(ax, -.035);
   for (let i = 0; i < SPAN; i++) { const t = i / (SPAN - 1); P[i].lerpVectors(e, _a, t).y -= 4 * t * (1 - t) * sag; }
   for (let i = 0; i < HOLD; i++) P[SPAN + i].lerpVectors(_a, _b, (i + 1) / HOLD);
   for (let i = 1; i <= TAIL; i++) { const t = i / TAIL, u = 1 - t; P[SPAN + HOLD + i - 1].set(0, 0, 0).addScaledVector(_b, u * u).addScaledVector(_c, 2 * u * t).addScaledVector(end, t * t); }
+  if (clear) { _a.set(lerp(end.x, _b.x, .55), end.y, lerp(end.z, _b.z, .3)); for (let i = 1; i <= TAIL; i++) { const t = i / TAIL, u = 1 - t; P[SPAN + HOLD + i - 1].set(0, 0, 0).addScaledVector(_b, u * u * u).addScaledVector(_c, 3 * u * u * t).addScaledVector(_a, 3 * u * t * t).addScaledVector(end, t * t * t); } clear(P, 0, SPAN - 1); clear(P, SPAN + HOLD - 1, RINGS - 1); }
   const p = m.geometry.attributes.position, q = m.geometry.attributes.normal; _b.set(1, 0, 0);
   for (let i = 0; i < RINGS; i++) {
     _a.subVectors(P[Math.min(i + 1, RINGS - 1)], P[Math.max(i - 1, 0)]).normalize(); _b.addScaledVector(_a, -_a.dot(_b)).normalize(); _c.crossVectors(_a, _b); // the frame is carried along, so the rope never twists
@@ -283,7 +286,7 @@ const blobTex = () => once('blob', () => canvasTex(128, 128, (g, w) => { const r
 // How the skinned driver sits, in metres and radians: hips to front axle, hips forward of and above the usual seat point,
 // recline (a touch more than the backrest, so the shoulders press into it), slope of the soles, ankle above the sole and in front of the heel.
 const KNOT = { x: .3, y: .052, z: .012 }; // where the ropes are tied, from the middle of the front axle
-const SEAT = { reach: .66, z: -.022, y: .016, back: -.26, sole: .3, ankle: .088, heel: .053 };
+export const SEAT = { reach: .66, z: -.022, y: .016, back: -.26, sole: .3, ankle: .088, heel: .053 };
 
 /** Lifts or lowers a kart until its lowest wheel, of radius r, stands on the ground. floor(x, z): the height of the ground. */
 export function settle(group, wheels, r, floor) {
@@ -328,8 +331,26 @@ export function pushStance({ hands, end }) {
   const over = hands[0].z - end, ahead = clamp(over + .2, .47, .76), z = hands[0].z - ahead, t = (ahead - .47) / .29, reach = lerp(.24, .17, clamp((over - .3) / .4, 0, 1)), low = Math.max(0, .52 - hands[0].y);
   return { z, x: lerp(.05, .18, t * t), hipY: lerp(.65, .73, t) - low * 1.2, hips: lerp(.5, 1.1, t * t), pitch: lerp(1.05, 1.78, t * t) + low * 4, reach, foot: end - z - TOE - reach, high: .12 }; // foot: how far behind the hips the steps are centred
 }
-/** c: {a, b, stripe, num, wb, br, bl, hat, girl, seed, driver} */
+// ---------------------------------------------------------------- parts a sled has as well
+export const backGeometry = () => once('back', () => { const s = new THREE.Shape(); s.moveTo(-.23, -.17); s.lineTo(.23, -.17); s.lineTo(.23, .11); s.quadraticCurveTo(.23, .17, .17, .18); s.lineTo(-.17, .18); s.quadraticCurveTo(-.23, .17, -.23, .11); s.closePath(); const g = new THREE.ExtrudeGeometry(s, { depth: .016, bevelEnabled: true, bevelSize: .002, bevelThickness: .002, bevelSegments: 1 }), p = g.attributes.position, uv = g.attributes.uv; for (let i = 0; i < g.groups[0].count; i++) uv.setXY(i, .5 + (p.getZ(i) > .008 ? 1 : -1) * p.getX(i) / .46, (p.getY(i) + .17) / .35); return g; });
+export const sackGeometry = () => once('sack', () => { const s = new THREE.SphereGeometry(.12, 26, 18), p = s.attributes.position; for (let i = 0; i < p.count; i++) { const x = p.getX(i), y = p.getY(i), z = p.getZ(i), q = 1 + .05 * Math.sin(x * 60 + z * 30) + .03 * Math.sin(y * 90); p.setXYZ(i, Math.sign(x) * Math.pow(Math.abs(x) / .12, .75) * .17 * q, Math.max(-.055, y * .62) * q, z * .72 * q); } s.computeVertexNormals(); return s; });
+/** The soft shadow right under a kart. */
+export function contactShadow(long, wide = 1.15) {
+  const blob = new THREE.Mesh(once('blobG' + wide, () => new THREE.PlaneGeometry(wide, 1)), once('blobM', () => new THREE.MeshBasicMaterial({ map: blobTex(), transparent: true, depthWrite: false, opacity: .75, polygonOffset: true, polygonOffsetFactor: 0, polygonOffsetUnits: -16 }))); blob.rotation.x = -Math.PI / 2; blob.scale.y = long; blob.position.set(0, .012, 0); blob.renderOrder = 2; return blob;
+}
+/** A pennant on a springy wire. */
+export function pennant(c, mine, own) {
+  const flagPivot = new THREE.Group(); mesh(cyl(.0025, .004, .85, 6), materials().iron, 0, .42, 0, flagPivot);
+  const flagG = new THREE.PlaneGeometry(.24, .15, 10, 2); { const p = flagG.attributes.position; for (let i = 0; i < p.count; i++) { const t = (p.getX(i) + .12) / .24; p.setXYZ(i, 0, p.getY(i) * (1 - t * .92), -t * .24); } } own.push(flagG);
+  const flag = mesh(flagG, mine(new THREE.MeshStandardMaterial({ color: c.a, side: THREE.DoubleSide, roughness: .9 })), 0, .765, 0, flagPivot), flagBase = flagG.attributes.position.array.slice();
+  return { group: flagPivot, update(sp, t, lean) {
+    flagPivot.rotation.set(-.1 - sp * .28 + Math.sin(t * 9) * .02, 0, Math.sin(t * 7.3) * .03 + lean * .1);
+    const fp = flagG.attributes.position; for (let i = 0; i < fp.count; i++) { const z = flagBase[i * 3 + 2], q = -z / .24; fp.setX(i, Math.sin(q * 6 - t * (8 + sp * 14)) * .035 * q); fp.setY(i, flagBase[i * 3 + 1] - q * q * .09 * (1 - sp)); } fp.needsUpdate = true;
+  } };
+}
+/** c: {a, b, stripe, num, wb, br, bl, hat, girl, seed, driver, sled} */
 export function makeKart(c) {
+  if (c.sled) return makeSled(c);
   const m = materials(), st = kartStats(c), L = st.L, r = st.wheelR, group = new THREE.Group(), own = [], mine = x => (own.push(x), x);
   const lacquer = (map, o = {}) => mine(new THREE.MeshPhysicalMaterial({ map, normalMap: tex.plywood.nor, normalScale: new THREE.Vector2(.5, .5), roughness: .5, clearcoat: .45, clearcoatRoughness: .3, ...o }));
   const deckY = r + .075, len = L + .5, deckZ = .06, rearZ = -L / 2, frontZ = L / 2, zF = deckZ + len / 2, zB = deckZ - len / 2;
@@ -361,24 +382,20 @@ export function makeKart(c) {
   mesh(cyl(.02, .02, .008, 20), m.steel, 0, .096, 0, front); mesh(cyl(.0125, .0125, .02, 6), m.steel, 0, .106, 0, front); // king-pin
   // the skinned driver sits where his back meets the backrest and his soles meet the board under the nose plate
   const sits = hasDriver(c), fit = buildOf(c), thick = fit.size * (1 + (fit.girth - 1) * .8), restZ = frontZ + .07, seatZ = Math.max(rearZ + .06, frontZ - (sits ? SEAT.reach * fit.size : .74)), backZ = seatZ - .165;
-  const backT = lacquer(plateTexture(c)), back = mesh(once('back', () => { const s = new THREE.Shape(); s.moveTo(-.23, -.17); s.lineTo(.23, -.17); s.lineTo(.23, .11); s.quadraticCurveTo(.23, .17, .17, .18); s.lineTo(-.17, .18); s.quadraticCurveTo(-.23, .17, -.23, .11); s.closePath(); const g = new THREE.ExtrudeGeometry(s, { depth: .016, bevelEnabled: true, bevelSize: .002, bevelThickness: .002, bevelSegments: 1 }), p = g.attributes.position, uv = g.attributes.uv; for (let i = 0; i < g.groups[0].count; i++) uv.setXY(i, .5 + (p.getZ(i) > .008 ? 1 : -1) * p.getX(i) / .46, (p.getY(i) + .17) / .35); return g; }), [backT, m.plyEdge], 0, deckY + .185, backZ - .02, group); back.rotation.x = -.2;
+  const backT = lacquer(plateTexture(c)), back = mesh(backGeometry(), [backT, m.plyEdge], 0, deckY + .185, backZ - .02, group); back.rotation.x = -.2;
   for (const x of [-.17, .17]) { const b = mesh(rbox(.03, .24, .03), m.beam, x, deckY + .09, backZ - .09, group); b.rotation.x = .62; }
   // side rails and painted nose plate
   for (const x of [-1, 1]) mesh(rbox(.028, .06, Math.round(L * 58) / 100, .005), paintB, x * .255, deckY + .022, deckZ - .08, group);
   const nose = mesh(once('nose', () => { const s = new THREE.Shape(); s.moveTo(-.19, 0); s.lineTo(.19, 0); s.lineTo(.13, .25); s.quadraticCurveTo(0, .3, -.13, .25); s.closePath(); const g = new THREE.ExtrudeGeometry(s, { depth: .012, bevelEnabled: true, bevelSize: .002, bevelThickness: .002, bevelSegments: 1 }), p = g.attributes.position, uv = g.attributes.uv; for (let i = 0; i < g.groups[0].count; i++) uv.setXY(i, p.getX(i) / .38 + .5, 1 - p.getY(i) / .28); g.rotateX(Math.PI / 2); return g; }), [lacquer(noseTexture(c)), m.plyEdge], 0, deckY + .125, zF - .24, group); nose.rotation.x = .38;
   mesh(rbox(.32, .09, .02, .004), paintA, 0, deckY + .06, zF - .23, group);
   mesh(rbox(.46, .05, .022, .006), paintB, 0, deckY - .005, zF + .012, group); // bumper
-  // a pennant on a springy wire
-  const flagPivot = new THREE.Group(); flagPivot.position.set(-.2, deckY, zB + .06); group.add(flagPivot);
-  mesh(cyl(.0025, .004, .85, 6), m.iron, 0, .42, 0, flagPivot);
-  const flagG = new THREE.PlaneGeometry(.24, .15, 10, 2); { const p = flagG.attributes.position; for (let i = 0; i < p.count; i++) { const t = (p.getX(i) + .12) / .24; p.setXYZ(i, 0, p.getY(i) * (1 - t * .92), -t * .24); } } own.push(flagG);
-  const flag = mesh(flagG, mine(new THREE.MeshStandardMaterial({ color: c.a, side: THREE.DoubleSide, roughness: .9 })), 0, .765, 0, flagPivot), flagBase = flagG.attributes.position.array.slice();
+  const pole = pennant(c, mine, own), flagPivot = pole.group; flagPivot.position.set(-.2, deckY, zB + .06); group.add(flagPivot);
   // ballast tied on behind the seat
   const bz = Math.max(backZ - .2, zB + .1);
-  if (c.bl === 'sandbag') { const g = once('sack', () => { const s = new THREE.SphereGeometry(.12, 26, 18), p = s.attributes.position; for (let i = 0; i < p.count; i++) { const x = p.getX(i), y = p.getY(i), z = p.getZ(i), q = 1 + .05 * Math.sin(x * 60 + z * 30) + .03 * Math.sin(y * 90); p.setXYZ(i, Math.sign(x) * Math.pow(Math.abs(x) / .12, .75) * .17 * q, Math.max(-.055, y * .62) * q, z * .72 * q); } s.computeVertexNormals(); return s; }); mesh(g, m.hessian, 0, deckY + .065, bz, group); for (const x of [-.07, .07]) mesh(once('tie', () => T4(new THREE.TorusGeometry(.083, .006, 6, 28), 0, 0, 0, 0, Math.PI / 2, 0, V(1, .82, 1.05))), m.rope, x, deckY + .062, bz, group); }
+  if (c.bl === 'sandbag') { mesh(sackGeometry(), m.hessian, 0, deckY + .065, bz, group); for (const x of [-.07, .07]) mesh(once('tie', () => T4(new THREE.TorusGeometry(.083, .006, 6, 28), 0, 0, 0, 0, Math.PI / 2, 0, V(1, .82, 1.05))), m.rope, x, deckY + .062, bz, group); }
   if (c.bl === 'brick') for (const [x, y, ry] of [[-.095, 0, .05], [.095, 0, -.04], [-.08, 1, -.08], [.1, 1, .1]]) mesh(rbox(.16, .062, .1, .006), m.brick, x, deckY + .044 + y * .064, bz, group).rotation.y = ry;
   // soft contact shadow
-  const blob = new THREE.Mesh(once('blobG', () => new THREE.PlaneGeometry(1.15, 1)), once('blobM', () => new THREE.MeshBasicMaterial({ map: blobTex(), transparent: true, depthWrite: false, opacity: .75, polygonOffset: true, polygonOffsetFactor: 0, polygonOffsetUnits: -16 }))); blob.rotation.x = -Math.PI / 2; blob.scale.y = len * 1.2; blob.position.set(0, .012, 0); blob.renderOrder = 2; group.add(blob);
+  group.add(contactShadow(len * 1.2));
 
   const kid = makeKid(c); kid.group.position.set(0, deckY + (sits ? (.098 + SEAT.y) * thick : .098), seatZ + (sits ? (.165 + SEAT.z) * thick - .165 + (c.top && c.top !== 'tee' ? .012 : 0) : 0)); group.add(kid.group);
   const hy = kid.group.position.y, ropes = [0, 1].map(() => mesh(ropeGeometry(), m.rope, 0, 0, 0, group)); ropes.forEach(q => { q.name = 'rope'; q.frustumCulled = false; own.push(q.geometry); });
@@ -423,8 +440,7 @@ export function makeKart(c) {
       wl.copy(g).add(kp); const slack = Math.max(.0008, rope + .0008 - wl.distanceTo(e)), sway = Math.sin(t * 5.3 + s) * .006 + Math.sin(t * 9.1 + s * 2) * .01 * sp;
       wr.set(wl.x + s * .045 - lean * .05 + sway, wl.y - .15 + sp * .02, wl.z - .03 - sp * .035 + sway); layRope(ropes[q], e, wl, ax, Math.min(.06, Math.sqrt(.375 * rope * slack)), wr); ends[q].position.copy(wr);
     }
-    flagPivot.rotation.set(-.1 - sp * .28 + Math.sin(t * 9) * .02, 0, Math.sin(t * 7.3) * .03 + lean * .1);
-    const fp = flagG.attributes.position; for (let i = 0; i < fp.count; i++) { const z = flagBase[i * 3 + 2], q = -z / .24; fp.setX(i, Math.sin(q * 6 - t * (8 + sp * 14)) * .035 * q); fp.setY(i, flagBase[i * 3 + 1] - q * q * .09 * (1 - sp)); } fp.needsUpdate = true;
+    pole.update(sp, t, lean);
   }
   update(0, 0);
   back.updateMatrix(); const grab = { hands: [.12, -.12].map(x => V(x, .15, -.03).applyMatrix4(back.matrix)), end: zB }; // for whoever pushes: the top of the backrest from behind, and where the deck ends

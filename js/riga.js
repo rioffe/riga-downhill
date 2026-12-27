@@ -150,7 +150,7 @@ const VERT = `
     vW = w.xyz; vS = uShadow * vec4(w.xyz + normalize(vN) * .5, 1.); OUT(w)
   }`;
 const FRAG = `
-  uniform sampler2D uDepth; uniform vec3 uSun, uSunCol, uSky, uHaze; uniform float uTexel; varying vec3 vN, vW, vC, vP; varying vec4 vS;
+  uniform sampler2D uDepth; uniform float uSnow, uNight; uniform vec3 uSun, uSunCol, uSky, uHaze; uniform float uTexel; varying vec3 vN, vW, vC, vP; varying vec4 vS;
   float h1(vec2 p){ vec3 q = fract(vec3(p.xyx) * .1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
   float vn(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f); return mix(mix(h1(i), h1(i + vec2(1, 0)), f.x), mix(h1(i + vec2(0, 1)), h1(i + vec2(1, 1)), f.x), f.y); }
   float fb(vec2 p){ return vn(p) * .55 + vn(p * 2.1 + 7.) * .3 + vn(p * 4.3 + 3.) * .15; }
@@ -172,10 +172,19 @@ const FRAG = `
     } else if (k == ${CLOCK}) { float r = length(u - .5); if (r > .5) discard; vec2 q = u - .5; float hand = min(max(abs(q.x), -min(q.y, 0.) * 9.), max(abs(q.y - q.x * .4) * 1.1, step(q.x, 0.) * 1.)); c = mix(c, vec3(.75, .55, .2), max(step(.42, r), max(step(abs(r - .35), .035) * step(.5, fract(atan(q.y, q.x) * 1.9099)), step(hand, .03) * step(r, .34))));
     } else if (k == ${LEAF}) { float f = fb(vW.xy * 1.1 + vW.z * .7); c *= (.35 + 1.1 * f) * (.55 + .6 * smoothstep(.25, .85, u.y)); n = normalize(n + (vec3(vn(vW.xy * 1.7), vn(vW.yz * 1.7 + 5.), vn(vW.zx * 1.7 + 9.)) - .5) * 1.1);
     } else if (k == ${LAND}) { c *= .6 + .8 * fb(vW.xz * (d < 900. ? .15 : .02)); }
+    if (uSnow > .5) { // snow on roofs, ledges and ground, rime on the trees
+      float lies = k == ${LAND} ? 1. : k == ${LEAF} ? .5 + .4 * n.y : k == ${WATER} ? 0. : smoothstep(.2, .55, n.y) * (k == ${COPPER} ? .55 : .93); lies *= .82 + .3 * fb(vW.xz * .2 + vW.y * .3); c = mix(k == ${LEAF} ? vec3(.30, .27, .27) : c, vec3(.80, .85, .94), clamp(lies, 0., 1.)); if (k == ${WALL} && shine > 0.) { c = mix(c, vec3(1.5, .92, .4), .75); }
+    }
     vec3 L;
-    if (k == ${WATER}) { // sky in the ripples, the bank's trees and towers dark in it near the wall
+    if (uSnow > .5 && k == ${WATER}) { // the river is frozen: grey ice, and snow blown across it in tongues
+      float w = fb(vW.xz * vec2(.012, .05) + 4.), t = fb(vW.xz * vec2(.05, .16)); c = mix(vec3(.36, .45, .56), vec3(.74, .79, .88), smoothstep(.36, .6, w + (t - .5) * .4)); L = c * (uSunCol * .5 + uSky * 1.1);
+    } else if (k == ${WATER}) { // sky in the ripples, the bank's trees and towers dark in it near the wall
       float a = atan(vW.x, -vW.z), z = ${QUAY.toFixed(1)} - d, w = fb(vec2(a * 160., d * .55)), s = fb(vec2(a * 600., d * 1.6)); c = mix(vec3(.10, .2, .3), uSky * 1.25, .35 + .5 * w); c = mix(c, vec3(.05, .075, .05), (1. - smoothstep(4., 70., z + (w - .5) * 46.)) * .75); c += uSunCol * .16 * smoothstep(.62, .85, s); L = c;
     } else { float s = lit(), l = max(0., dot(n, uSun)); if (k == ${LEAF}) l = l * .75 + .12; L = c * (uSunCol * l * s + uSky * (.55 + .45 * n.y) + vec3(.10, .085, .06) * (1. - n.y)) + shine * (uSky + uSunCol * s * .6); }
+    if (uNight > .5) { // floodlit from below, with lights in the windows
+      float up = exp(-max(0., vW.y) * .03); L = min(c, vec3(1.)) * (vec3(.05, .068, .125) * (.6 + .5 * n.y) + (k == ${LEAF} || k == ${LAND} || k == ${WATER} ? vec3(0.) : vec3(.34, .21, .095) * (.35 + up) * (1. - .5 * n.y)));
+      if (k == ${WALL}) L += vec3(1.9, 1.02, .36) * shine * 3.4; if (k == ${SLAB}) L += vec3(1.6, 1., .45) * shine * 6. * step(.62, h1(floor(vec2(u.x / 3.1, u.y / 3.3)) + 3.));
+    }
     float f = 1. - exp(-max(0., d - 250.) * .00026); L = mix(L, uHaze, max(f * .92, smoothstep(3500., 7000., d)));
     L = mix(L, uHaze, smoothstep(.02, -.02, (vW.y - ${EYE.toFixed(1)}) / d + ${SHIFT.toFixed(4)} - (${(VIEW.low + .016).toFixed(4)}))); // and mist along the lower edge
     gl_FragColor = vec4(L / 1.5, 1.) * (1. - smoothstep(5200., 7600., d) * smoothstep(-.012, -.003, (vW.y - ${EYE.toFixed(1)}) / d)); // (the backdrop shows it 1.5 times as bright)
@@ -184,7 +193,7 @@ const FRAG = `
 
 let kit, target, owner;
 function build() {
-  const { geo, trees } = town(), r = mulberry32(9), un = { uShadow: { value: new THREE.Matrix4() }, uTile: { value: 0 }, uDepth: { value: null }, uTexel: { value: 0 }, uSun: { value: new THREE.Vector3() }, uSunCol: { value: new THREE.Color() }, uSky: { value: new THREE.Color() }, uHaze: { value: new THREE.Color() } };
+  const { geo, trees } = town(), r = mulberry32(9), un = { uShadow: { value: new THREE.Matrix4() }, uTile: { value: 0 }, uDepth: { value: null }, uTexel: { value: 0 }, uSnow: { value: 0 }, uNight: { value: 0 }, uSun: { value: new THREE.Vector3() }, uSunCol: { value: new THREE.Color() }, uSky: { value: new THREE.Color() }, uHaze: { value: new THREE.Color() } };
   const mat = defines => new THREE.ShaderMaterial({ uniforms: un, defines, vertexShader: VERT, fragmentShader: FRAG, side: THREE.DoubleSide, toneMapped: false });
   const scene = new THREE.Scene(), houses = new THREE.Mesh(geo), wood = new THREE.InstancedMesh(crown(), undefined, trees.length), M = new THREE.Matrix4(), Q = new THREE.Quaternion(), Y = new THREE.Vector3(0, 1, 0), col = new THREE.Color();
   trees.forEach(([a, d, h, y], i) => { const w = h * (.85 + r() * .35); wood.setMatrixAt(i, M.compose(new THREE.Vector3(Math.sin(a) * d, y - h * .1, -Math.cos(a) * d), Q.setFromAxisAngle(Y, r() * 6.28), new THREE.Vector3(w, h * 1.1, w))); wood.setColorAt(i, col.setHSL(.22 + r() * .07, .34 + r() * .16, .13 + r() * .07)); });
@@ -192,12 +201,12 @@ function build() {
 }
 
 /** Draws the city for one hill. side: which side the sun is on, -1 left or 1 right; haze: the colour of the air there. */
-export function drawRiga(who, side, haze, warm = 0) {
+export function drawRiga(who, side, haze, warm = 0, snow = false, night = false) {
   const big = quality.tier === 'low' ? 512 : 1024; if (target && owner === who && target.height === big) return target.texture; owner = who; kit ||= build(); const { un, scene } = kit;
   const gl = renderer, before = gl.getRenderTarget(), auto = gl.autoClear, alpha = gl.getClearAlpha(), clear = gl.getClearColor(new THREE.Color()), shadows = gl.shadowMap.autoUpdate; gl.shadowMap.autoUpdate = false; gl.autoClear = false; gl.setClearColor(0, 0);
   if (target?.height !== big) { target?.dispose(); target = new THREE.WebGLRenderTarget(big * 8, big, { depthBuffer: false, colorSpace: THREE.SRGBColorSpace, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, anisotropy: 4 }); }
   // The park's sun stands beyond the town. Here it is brought round to the near side, or every wall would be in shade.
-  un.uSun.value.set(side * .62, .5 - .14 * warm, .72).normalize(); un.uSunCol.value.setRGB(1.32, 1.02 - .08 * warm, .7 - .14 * warm); un.uSky.value.setRGB(.30, .38, .50); un.uHaze.value.copy(haze).lerp(new THREE.Color(.42, .52, .64), .35);
+  un.uSun.value.set(side * .62, .5 - .14 * warm, .72).normalize(); un.uSunCol.value.setRGB(1.32, 1.02 - .08 * warm, .7 - .14 * warm); un.uSky.value.setRGB(.30, .38, .50); un.uSnow.value = snow ? 1 : 0; un.uNight.value = night ? 1 : 0; un.uHaze.value.copy(haze); if (!night) un.uHaze.value.lerp(new THREE.Color(.42, .52, .64), .35);
   const cam = new THREE.OrthographicCamera(-1500, 1500, 1100, -1100, 1, 6000); cam.position.copy(un.uSun.value).multiplyScalar(3000).add(new THREE.Vector3(0, 0, -900)); cam.lookAt(0, 0, -900); cam.updateMatrixWorld(); un.uShadow.value.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse);
   const S = big * 4, map = new THREE.WebGLRenderTarget(S, S, { depthTexture: new THREE.DepthTexture(S, S, THREE.UnsignedIntType), minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter }), draw = m => { kit.houses.material = kit.wood.material = m; gl.render(scene, cam); };
   un.uDepth.value = null; gl.setRenderTarget(map); gl.clear(); draw(kit.cast); un.uDepth.value = map.depthTexture; un.uTexel.value = 1 / S;

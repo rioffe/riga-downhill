@@ -9,6 +9,8 @@ import { loadDriver } from '../../js/driver.js';
 import { getWorld } from '../../js/world.js';
 import { makeGarage } from '../../js/garage.js';
 import { Particles } from '../../js/fx.js';
+import { Trails } from '../../js/trails.js';
+import { kartStats } from '../../js/sim.js';
 
 export { THREE, U, clamp, lerp, vnoise, mulberry32, renderFrame, makeKart, makeKid, STEP };
 export const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
@@ -39,9 +41,9 @@ export { FRIENDS }; // the ones who push, as in the game
 const hills = {};
 hill.all = () => Object.values(hills);
 /** light: {elev, sun: offset from the track's heading, colour, power}; each lighting is a world of its own. */
-export function hill(id, light = {}) {
-  const key = id + JSON.stringify(light); if (hills[key]) return here = hills[key];
-  seed(7); const h = HILLS.find(q => q.id === id), W = getWorld({ ...h, key, light }), T = W.T;
+export function hill(id, light = {}, winter = false) {
+  const key = id + JSON.stringify(light) + (winter ? 'winter' : ''); if (hills[key]) return here = hills[key];
+  seed(7); const h = HILLS.find(q => q.id === id), W = getWorld({ ...h, key, light, winter }), T = W.T;
   if (light.colour) W.sun.color.set(light.colour); if (light.power) W.sun.intensity = light.power;
   const city = W.scene.children.find(o => o.renderOrder === -5), endYaw = T.headingAt(T.N - 1);
   const H = {
@@ -64,7 +66,7 @@ export function hill(id, light = {}) {
 }
 
 // ---------------------------------------------------------------- sparks and dust
-export const fx = new Particles();
+export const fx = new Particles(), trails = new Trails(); // (and what the runners of sleds leave)
 
 // ---------------------------------------------------------------- karts on rails
 const carts = new Map();
@@ -72,7 +74,7 @@ const carts = new Map();
 export function kart(look, tag = '') {
   const key = JSON.stringify(look) + tag; if (!carts.has(key)) { seed(look.num || 5); carts.set(key, makeKart(look)); }
   const k = carts.get(key); k.group.visible = true; k.group.position.set(0, 0, 0); k.group.rotation.set(0, 0, 0); k.kid.group.visible = true; k.group.traverse(o => { if (o.userData.hid) { o.visible = true; o.userData.hid = false; } });
-  return { m: k, look, L: { short: .95, medium: 1.15, long: 1.4 }[look.wb], r: { small: .07, medium: .09, large: .115 }[look.br], spin: 0, speed: 0, act: null, hold: null, dust: 1 };
+  return { m: k, look, L: look.sled ? kartStats(look).L : { short: .95, medium: 1.15, long: 1.4 }[look.wb], r: look.sled ? kartStats(look).wheelR : { small: .07, medium: .09, large: .115 }[look.br], spin: 0, speed: 0, act: null, hold: null, dust: 1 };
 }
 export const hide = o => { o.visible = false; o.userData.hid = true; };
 /**
@@ -89,10 +91,20 @@ export function drive(H, k, t, dt) {
   k.spin += speed * dt / k.r; k.speed = speed; k.s = R.s; k.d = R.d; k.yaw = yaw; k.R = R;
   const wob = (vnoise(t * 3.1 + (k.look.num || 0) * 9, 4) - .5) * .05 * Math.min(1, speed / 8);
   k.del = R.del ?? clamp(-Math.atan(bend * L * 1.35) + wob, -.42, .42);
-  k.m.update(k.del, k.spin, { dt: dt * (R.quick || 1), t: t + (k.look.num || 0), speed, brake: !!R.brake, act: P => k.act?.(P, t), hold: k.hold });
+  k.m.update(k.del, k.spin, { dt: dt * (R.quick || 1), t: t + (k.look.num || 0), speed, steer: R.steer, brake: !!R.brake, act: P => k.act?.(P, t), hold: k.hold });
   q.updateMatrixWorld(true); // whichever wheel is lowest stands on the road
   const gap = settle(q, k.m.wheels, k.r, g);
-  if (!R.roll) { const l = k.m.wheels.map(w => { const c = w.getWorldPosition(V()); return c.y - k.r - H.floor(c.x, c.z, R.s); }); gaps.push(['wheel', Math.min(...l), Math.max(...l), gap, k.m.wheels.map(w => { const c = w.getWorldPosition(V()); return T.sample(c.x, c.z, Math.round(R.s / STEP), {}).d; }).concat(l.map(v => v * 1000), q.rotation.z)]); } if (dt > 0) kick(H, k, dt, R.slide || 0);
+  if (!R.roll) { const l = k.m.wheels.map(w => { const c = w.getWorldPosition(V()); return c.y - k.r - H.floor(c.x, c.z, R.s); }); gaps.push(['wheel', Math.min(...l), Math.max(...l), gap, k.m.wheels.map(w => { const c = w.getWorldPosition(V()); return T.sample(c.x, c.z, Math.round(R.s / STEP), {}).d; }).concat(l.map(v => v * 1000), q.rotation.z)]); } if (dt > 0) (k.look.sled ? spray : kick)(H, k, dt, R.slide || 0);
+}
+/** Snow off runners and heels, grooves behind, and breath, as in the game. */
+function spray(H, k, dt, slide) {
+  const f = V(Math.sin(k.yaw), 0, Math.cos(k.yaw)), g = k.m.group, m = H.yaw(k.s), vx = Math.sin(m) * k.speed, vz = Math.cos(m) * k.speed, R = Math.random, many = (n, put) => { for (n += R(); n > 1; n--) put(); }, h = k.m.half, p = g.position;
+  trails.lay(Object.assign(k.key ||= {}, { st: { L: k.L }, th: k.yaw, x: p.x, z: p.z }), g, h, false, (x, z) => H.floor(x, z, k.s));
+  for (const [i, s] of [[0, 1], [1, -1]]) {
+    const x = p.x - f.x * k.L / 2 + f.z * s * h, z = p.z - f.z * k.L / 2 - f.x * s * h; many((2 + slide * 60) * k.speed * dt * k.dust, () => fx.snow(x, p.y, z, vx * .6 + f.z * s * slide, vz * .6 - f.x * s * slide, .6 + slide));
+    const q = k.m.dig[i]; if (q > .6 && k.speed > 1) { const e = g.localToWorld(k.m.heels[i].clone()); many((q - .4) * k.speed * 22 * dt * k.dust, () => fx.snow(e.x, e.y, e.z, vx * .75 + f.z * s * (1 + R() * 1.6), vz * .75 - f.x * s * (1 + R() * 1.6), 1.6)); }
+  }
+  k.puff = (k.puff ?? R() * 1.5) - dt; if (k.puff < 0) { k.puff = 1.5 + R(); const e = k.m.kid.head.getWorldPosition(V()); for (let i = 0; i < 5; i++) fx.breath(e.x + f.x * .16, e.y - .06, e.z + f.z * .16, vx + f.x * .5, vz + f.z * .5); }
 }
 /** Dust and sparks, as the game makes them. */
 function kick(H, k, dt, slide) {

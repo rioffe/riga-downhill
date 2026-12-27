@@ -1,4 +1,4 @@
-// Headless check that nothing solid lets a kart through: karts of every length are rolled at every tree, lamp, bench and urn from all round,
+// Headless check that nothing solid lets a kart through: karts and sleds of every length are rolled at every tree, lamp, bench and urn from all round,
 // and no wheel, corner of the deck or bumper may end a step inside it. Also: nothing solid reaches the asphalt.
 import * as sim from '../js/sim.js';
 let fail = 0;
@@ -8,7 +8,7 @@ for (const hill of sim.HILLS) {
   scen.obstacles.forEach((o, n) => {
     const near = T.nearest(o.x, o.z); T.sample(o.x, o.z, near, tmp); if (Math.abs(tmp.d) > sim.WALL - 3 || tmp.s > T.total - 12) return;
     for (let a = 0; a < 6; a++) {
-      const wb = ['short', 'medium', 'long'][(n + a) % 3], k = sim.makeRacer({ wb, br: 'medium', bl: 'sandbag' }, T, 20, 0), L = k.st.L, go = n + a * Math.PI / 3, turn = a % 2 ? 1.3 : 0, miss = ((n * 7 + a) % 5 - 2) * .2; // some come sideways, some off centre
+      const wb = ['short', 'medium', 'long'][(n + a) % 3], k = sim.makeRacer({ wb, br: 'medium', bl: 'sandbag', sled: a > 3 }, T, 20, 0), L = k.st.L, go = n + a * Math.PI / 3, turn = a % 2 ? 1.3 : 0, miss = ((n * 7 + a) % 5 - 2) * .2; // some come sideways, some off centre
       Object.assign(k, { th: go + turn, x: o.x - Math.sin(go) * 3 + Math.cos(go) * miss, z: o.z - Math.cos(go) * 3 - Math.sin(go) * miss, vx: Math.sin(go) * 9, vz: Math.cos(go) * 9, idx: near }); runs++;
       // the start may stand in something else: let it be pushed clear first
       const shape = [[.44, L / 2], [.44, -L / 2], [.23, L / 2 + .3], [.25, -L / 2 - .19], [.25, 0], [.25, L / 4], [.25, -L / 4]].flatMap(([x, z]) => [[x, z], [-x, z]]);

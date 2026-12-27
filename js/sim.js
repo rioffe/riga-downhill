@@ -32,11 +32,30 @@ const HILLS = [
   { id: 'bastejkalns', name: 'Bastejkalns', seed: 2376, length: 480, grade: 0.15, curv: 1.9, pines: 0.08, density: 0.5 },
 ];
 
+// The same build choices on a sled: its length, its runners (steel edges, round tube, waxed), and what is tied under the seat. There is no axle to turn:
+// it goes where you lean and where a heel digs in, so it answers later, turns wider, slides further and loses a little speed to every correction.
+const SLED = {
+  short:  { rate: 6.2, turn: 0.52, wobble: 0.55 },
+  medium: { rate: 5.2, turn: 0.52, wobble: 0.35 },
+  long:   { rate: 4.4, turn: 0.54, wobble: 0.18 },
+};
+const RUNNERS = {
+  small:  { roll: 0.025, mu: 0.62 },
+  medium: { roll: 0.018, mu: 0.55 },
+  large:  { roll: 0.012, mu: 0.48 },
+};
+function sledStats(cfg) {
+  const wb = SLED[cfg.wb], rn = RUNNERS[cfg.br], bl = BALLAST[cfg.bl], w = wb.rate * bl.steer;
+  return { sled: true, L: WHEELBASE[cfg.wb].L, wheelR: 0.09, mu: rn.mu, roll: rn.roll, drag: bl.drag, maxSteer: 0.42, turn: wb.turn,
+    steerK: w * w, steerC: 2 * 0.85 * w, wobble: wb.wobble, push: bl.push, off: 0.105, heel: 0.9, brake: 3.6 };
+}
+
 function kartStats(cfg) {
+  if (cfg.sled) return sledStats(cfg);
   const wb = WHEELBASE[cfg.wb], br = BEARINGS[cfg.br], bl = BALLAST[cfg.bl];
   const w = wb.rate * bl.steer;
-  return { L: wb.L, wheelR: br.r, mu: br.mu, roll: br.roll, drag: bl.drag, maxSteer: 0.42,
-    steerK: w * w, steerC: 2 * 0.75 * w, wobble: wb.wobble, push: bl.push };
+  return { L: wb.L, wheelR: br.r, mu: br.mu, roll: br.roll, drag: bl.drag, maxSteer: 0.42, turn: 1,
+    steerK: w * w, steerC: 2 * 0.75 * w, wobble: wb.wobble, push: bl.push, off: 0.085, heel: 0, brake: 4.2 }; // off: what grass (or deep snow) adds to roll; heel: what steering with a foot costs, m/s²
 }
 
 function profile(d, s) {
@@ -191,17 +210,18 @@ function stepKart(k, dt, T, scen, raceTime) {
   const hF = T.heightAt(k.x + fx * 0.6, k.z + fz * 0.6, k.idx), hB = T.heightAt(k.x - fx * 0.6, k.z - fz * 0.6, k.idx);
   const hR = T.heightAt(k.x + rx * 0.6, k.z + rz * 0.6, k.idx), hL = T.heightAt(k.x - rx * 0.6, k.z - rz * 0.6, k.idx);
   const aF = -G * (hF - hB) / 1.2, aL = -G * (hR - hL) / 1.2;
-  const roll = (st.roll + (grass ? 0.085 : 0)) * G;
-  const brake = (k.brake || k.finished) ? 4.2 : 0;
+  const roll = (st.roll + (grass ? st.off : 0)) * G;
+  const brake = (k.brake || k.finished) ? st.brake : 0, heel = st.heel * k.rope * k.rope;
   vf += (aF - st.drag * k.dragMul * vf * Math.abs(vf)) * dt;
-  const res = (roll + brake) * dt;
+  const res = (roll + brake + (Math.abs(vf) > 1.5 ? heel : 0)) * dt;
   vf = Math.abs(vf) <= res ? 0 : vf - Math.sign(vf) * res;
   vl += aL * dt;
   const grip = st.mu * (grass ? 0.75 : 1) * G * dt;
   if (Math.abs(vl) <= grip) { vl = 0; k.slide = 0; }
   else { k.slide = (Math.abs(vl) - grip) / dt / G; vl -= Math.sign(vl) * grip; vf -= Math.sign(vf) * Math.min(Math.abs(vf), grip * 0.25); }
   k.vx = fx * vf + rx * vl; k.vz = fz * vf + rz * vl;
-  k.th -= vf * Math.tan(k.del) / st.L * dt;
+  k.th -= vf * Math.tan(k.del) / st.L * st.turn * dt;
+  if (st.sled && spd < 3) k.th -= k.rope * 0.7 * (1 - spd / 3) * dt; // hardly moving, a foot on the snow turns it round
   k.x += k.vx * dt; k.z += k.vz * dt;
   k.vf = vf; k.grass = grass; k.spin += vf * dt / st.wheelR;
 
@@ -288,7 +308,7 @@ function aiControl(k, dt, T, racers, scen) {
   const tx = T.px[j] + T.sx[j] * k.lane, tz = T.pz[j] + T.sz[j] * k.lane;
   const dx = tx - k.x, dz = tz - k.z, dist = Math.max(1, Math.hypot(dx, dz));
   const alpha = Math.atan2(dx * rx + dz * rz, dx * fx + dz * fz);
-  const want = Math.atan(2 * st.L * Math.sin(alpha) / dist);
+  const want = Math.atan(2 * st.L * Math.sin(alpha) / dist / st.turn);
   const r = clamp(want / st.maxSteer, -1, 1);
   k.rope = approach(k.rope, Math.sign(r) * Math.sqrt(Math.abs(r)), dt * 3.5);
   let kmax = 1e-4;
@@ -313,5 +333,5 @@ function aiControl(k, dt, T, racers, scen) {
 }
 
 export {
-  G, PATH_HALF, WALL, STEP, clamp, lerp, approach, mulberry32, hash2, vnoise, WHEELBASE, BEARINGS, BALLAST, HILLS, kartStats, profile, buildTrack, placeScenery, startGrid, makeRacer, pushKart, stepKart, collideKarts, aiControl, TRUNK, RING, SUNK, SIZE, trunkAt, outline,
+  G, PATH_HALF, WALL, STEP, clamp, lerp, approach, mulberry32, hash2, vnoise, WHEELBASE, BEARINGS, BALLAST, SLED, RUNNERS, HILLS, kartStats, profile, buildTrack, placeScenery, startGrid, makeRacer, pushKart, stepKart, collideKarts, aiControl, TRUNK, RING, SUNK, SIZE, trunkAt, outline,
 };

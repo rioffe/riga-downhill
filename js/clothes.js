@@ -5,13 +5,14 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { lerp, mulberry32 } from './sim.js';
 import { canvasTex } from './assets.js';
 import { EDGE } from './hats.js';
+import { COATS, wearWinter } from './winter.js';
 
 const PI = Math.PI, V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 const smooth = (x, a, b) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 const comp = (a, i, c) => a[['getX', 'getY', 'getZ', 'getW'][c]](i);
 const cache = new Map(), once = (k, f) => { if (!cache.has(k)) cache.set(k, f()); return cache.get(k); };
 /** What each of the new tops is worn with: which of the model's own shirts it needs. */
-export const TOPS = { dress: ['tee'], overalls: ['tee'], cardigan: ['tee', 'knit'] };
+export const TOPS = { dress: ['tee'], overalls: ['tee'], cardigan: ['tee', 'knit'], ...Object.fromEntries(COATS.map(c => [c, ['knit', 'knitSleeves']])) };
 
 /** Runs `code` where the colour is decided, with vRest, the place in the rest pose: it may paint diffuseColor or discard. */
 function tailor(mat, k, code) {
@@ -314,6 +315,11 @@ function skirt(jeans, tee, k, sits, at, legs) {
   const N = g.attributes.normal, v = V(); for (let j = 0; j <= m; j++) { const a = j * (n + 1), b = a + n; v.set(N.getX(a) + N.getX(b), N.getY(a) + N.getY(b), N.getZ(a) + N.getZ(b)).normalize(); N.setXYZ(a, v.x, v.y, v.z); N.setXYZ(b, v.x, v.y, v.z); } return g;
 }
 
+/** A belt round the waist, `off` metres off the shirt. */
+function girdle(tee, k, off) {
+  const T = hull(tee, k), g = new THREE.BufferGeometry(), pos = [], idx = [], ji = [], jw = [], n = 64, on = sewn(tee, k); for (let j = 0; j <= 4; j++) for (let i = 0; i <= n; i++) { const az = i / n * 2 * PI, q = on(az, WAIST), r = (q?.r || T(az, WAIST)) + off + Math.sin(j / 4 * PI) * .004; pos.push(Math.sin(az) * r / k, (WAIST + .014 - j * .007) / k, (Math.cos(az) * r + AX) / k); ji.push(...(q?.bones || [0, 0, 0, 0])); jw.push(...(q?.weights || [1, 0, 0, 0])); if (i && j) { const o = j * (n + 1) + i, u = o - n - 1; idx.push(u - 1, o - 1, u, u, o - 1, o); } } g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(ji, 4)); g.setAttribute('skinWeight', new THREE.Float32BufferAttribute(jw, 4)); g.setIndex(idx); g.computeVertexNormals(); return g;
+}
+
 /** Printed cotton: little flowers scattered over the ground colour. */
 const flowers = (a, b, px) => canvasTex(px, px, (g, w) => {
   g.fillStyle = a; g.fillRect(0, 0, w, w); const r = mulberry32(17), s = w / 512, put = (x, y, q, turn) => { for (const X of [x - w, x, x + w]) for (const Y of [y - w, y, y + w]) { g.save(); g.translate(X, Y); g.rotate(turn); g.fillStyle = b; for (let i = 0; i < 5; i++) { g.beginPath(); g.ellipse(Math.cos(i * 1.2566) * q * .62, Math.sin(i * 1.2566) * q * .62, q * .5, q * .36, i * 1.2566, 0, 7); g.fill(); } g.fillStyle = '#f2c12e'; g.beginPath(); g.arc(0, 0, q * .3, 0, 7); g.fill(); g.restore(); } };
@@ -368,7 +374,7 @@ export function twoBraids(scene, unit, neck) {
   const under = v => { const x = v.x, y = v.y - neck - .098, z = v.z - .01, r = Math.hypot(x / .084, y / .087, z / .098), q = Math.min(1, .985 / r); v.set(x * q, neck + .098 + y * q, .01 + z * q); }; // the old lie of the hair, pressed flat, covers the back of the head
   m.geometry = mergeGeometries([pick(keep, 0, sweep), pick(keep, 0, under), pick(tail, 1, side(1)), pick(tail, 1, side(-1))]); return out;
 }
-const BRAID = { x: .074, y: .03, z: -.045 }; // where they start, from the top of the neck
+export const BRAID = { x: .074, y: .03, z: -.045 }; // where they start, from the top of the neck
 
 // ---- gym shoes: Soviet "kedy", navy canvas edged in beige, with a red line round cream rubber
 // The pieces of the models' shoes, told apart by the colour they come in (0-255).
@@ -455,13 +461,17 @@ export function wear({ look, model, build, at, key, bones, rest, head, skull, in
   const top = look.top, barefoot = look.socks === 'bare', socks = look.socks === 'none' || barefoot ? '' : look.socks, // '' with plain ones or none
     sandals = !!LEGS && look.shoes === 'sandals', rolled = !!LEGS && top !== 'dress' && (socks || sandals);
 
+  if (COATS.includes(top)) { // winter
+    const out = wearWinter({ look, k, J, key, braid: BRAID, part, add, keep, bones, rest, at, size, mats, own, kit: { reshaped, leg, toecap, pair, hasLegs, hull: m => hull(m, k), AX, belt: off => girdle(tee, k, off), skirt: sits => skirt(jeans, tee, k, sits, J, once(`legs${key}`, () => leggings(jeans, k, J))) } });
+    ribbons(); return out;
+  }
   if (shoes && !sandals) { const c = KEDY[look.driver === true ? 0 : (look.seed || 0) % KEDY.length]; shoes.geometry = once(`kedy${key}`, () => kedy(shoes, k)); shoes.material = once('kedy' + c, () => kedyLook(c)); }
   const band = tee && TOPS_WITH_BAND.has(top) && once(`neck${key}`, () => neckband(tee, k)), trim = top === 'dress' ? a : b; if (band) add('neckband', band, keep('neckband' + trim, () => std({ color: trim, map: ribs() })), tee);
   if (top === 'dress') {
     const print = keep(`print${a}${b}`, () => std({ map: flowers(a, b, look.lite ? 256 : 512) }));
     tee.material = print; cutOut(tee, `if (p.y < ${(WAIST - .012).toFixed(3)}) discard;`);
     add('skirt', once(`skirt${key}${!look.stands}`, () => skirt(jeans, tee, k, !look.stands, J, once(`legs${key}`, () => leggings(jeans, k, J)))), print, jeans);
-    const belt = once(`belt${key}`, () => { const T = hull(tee, k), g = new THREE.BufferGeometry(), pos = [], idx = [], ji = [], jw = [], n = 64, on = sewn(tee, k); for (let j = 0; j <= 4; j++) for (let i = 0; i <= n; i++) { const az = i / n * 2 * PI, q = on(az, WAIST), r = (q?.r || T(az, WAIST)) + .002 + Math.sin(j / 4 * PI) * .004; pos.push(Math.sin(az) * r / k, (WAIST + .014 - j * .007) / k, (Math.cos(az) * r + AX) / k); ji.push(...(q?.bones || [0, 0, 0, 0])); jw.push(...(q?.weights || [1, 0, 0, 0])); if (i && j) { const o = j * (n + 1) + i, u = o - n - 1; idx.push(u - 1, o - 1, u, u, o - 1, o); } } g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(ji, 4)); g.setAttribute('skinWeight', new THREE.Float32BufferAttribute(jw, 4)); g.setIndex(idx); g.computeVertexNormals(); return g; });
+    const belt = once(`belt${key}`, () => girdle(tee, k, .002));
     add('belt', belt, keep('belt' + b, () => std({ color: b })), tee);
   }
   if (top === 'overalls') {
@@ -512,8 +522,11 @@ export function wear({ look, model, build, at, key, bones, rest, head, skull, in
     const cut = `if (p.y < ${HEMS.cut.toFixed(3)}) discard;`; jeans.material = once(`cut${denim.uuid}${k}`, () => tailor(denim.clone(), k, cut)); jeans.customDepthMaterial = once(`cutdepth${k}`, () => tailor(new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, side: THREE.DoubleSide }), k, cut));
   }
 
+  function pin(geo, mat, p, parent = head) { const o = new THREE.Mesh(geo, mat); o.position.copy(p); o.castShadow = o.receiveShadow = true; o.name = 'ribbon'; parent.add(o); return o; }
+  ribbons();
   // ribbons, hung on the head in the hats' space
-  const hair = part.hair, hatted = (look.hat || 'helmet') !== 'none', silk = c => keep('silk' + c, () => std({ color: c, roughness: .45 })), pin = (geo, mat, p, parent = head) => { const o = new THREE.Mesh(geo, mat); o.position.copy(p); o.castShadow = o.receiveShadow = true; o.name = 'ribbon'; parent.add(o); return o; };
+  function ribbons() {
+  const hair = part.hair, hatted = (look.hat || 'helmet') !== 'none', silk = c => keep('silk' + c, () => std({ color: c, roughness: .45 }));
   if (look.ribbon && look.ribbon !== 'none' && hair) {
     const P = hair.geometry.attributes.position, free = plaited(hair.geometry), v = V(), get = i => v.fromBufferAttribute(P, i).multiplyScalar(unit).sub(skull).divideScalar(inHead);
     if (look.ribbon === 'bows') {
@@ -531,6 +544,7 @@ export function wear({ look, model, build, at, key, bones, rest, head, skull, in
       const pos = [], idx = [], m = 8; for (let j = 0; j <= n; j++) for (let i = 0; i <= m; i++) { const t = (j / n * 2 - 1) * span, u = i / m * 2 * PI, R = r[j] + .0015 + Math.cos(u) * .002, y = Math.cos(t) * R, w = .0105 * (1 - .45 * Math.abs(j / n * 2 - 1) ** 3); pos.push(Math.sin(t) * R, y, .022 + y * lean + Math.sin(u) * w); if (i && j) { const o = j * (m + 1) + i, q = o - m - 1; idx.push(q - 1, q, o - 1, q, o, o - 1); } }
       const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(idx); g.computeVertexNormals(); own.push(g); pin(g, silk(b), V());
     }
+  }
   }
   if (look.beads) { // wooden beads, lying on whatever is worn
     const g = once(`beads${key}${top}${a}${b}`, () => { // rays from inside the chest find where a string round the neck would lie

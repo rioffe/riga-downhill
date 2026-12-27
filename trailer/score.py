@@ -17,10 +17,10 @@ NAT = {'C': 0, 'D': 2, 'E': 4, 'F': 5, 'G': 7, 'A': 9, 'B': 11}
 KEYS = {'Dmix': {'F': 1}, 'Emix': {'F': 1, 'C': 1, 'G': 1}}
 CH = {'D': (2, 6, 9), 'C': (0, 4, 7), 'G': (7, 11, 2), 'A': (9, 1, 4), 'A7': (9, 1, 4, 7), 'Bm': (11, 2, 6), 'Em': (4, 7, 11), 'Bb': (10, 2, 5), 'B7': (11, 3, 6, 9), 'E': (4, 8, 11), 'C#m': (1, 4, 8)}
 
-def parse():
+def parse(script='SCRIPT.md'):
     """[{'t', 'd', 'notes': [(t, dur, [midi])], 'chords': [(t, name)]}], one a bar, in seconds; every bar must add up to 4/4"""
-    abc = open(os.path.join(HERE, 'SCRIPT.md'), encoding='utf-8').read().split('```abc', 1)[1].split('```', 1)[0]
-    head, body = abc.split('\nK:', 1); name, body = body.split('\n', 1); key, q = KEYS[name.strip()], 120
+    abc = open(os.path.join(HERE, script), encoding='utf-8').read().split('```abc', 1)[1].split('```', 1)[0]
+    head, body = abc.split('\nK:', 1); name, body = body.split('\n', 1); key, q = KEYS[name.strip()], int((re.search(r'\nQ:1/4=(\d+)', head) or [0, 120])[1])
     body = '\n'.join(l for l in body.splitlines() if not l.startswith('%')); bars, t = [], Fr(0)
     for raw in re.split(r'\|\]?', body):
         for f, v in re.findall(r'\[([QK]):([^\]]*)\]', raw):

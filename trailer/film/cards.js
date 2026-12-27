@@ -32,8 +32,12 @@ const line = (g, t, a, b, s, px = 74) => show(g, t, a, b, u => { const e = EASE(
 const slap = (g, t, a, b, s, px, y = 600, o = {}) => show(g, t, a, b, u => { const k = 1 + .22 * (1 - EASE(u / .13)); g.translate(W / 2, y); g.scale(k, k); if (o.tilt) g.rotate(o.tilt); text(g, s, 0, px * .36, px, { align: 'center', shadow: .7, ...o }); }, { quick: .05, out: o.out ?? .12 });
 const disc = (g, x, y, r, [n, a, b], turn = 0) => { g.save(); g.translate(x, y); g.rotate(turn); g.shadowColor = 'rgba(0,0,0,.5)'; g.shadowBlur = 24; g.fillStyle = b; g.beginPath(); g.arc(0, 0, r * 1.16, 0, 7); g.fill(); g.shadowBlur = 0; g.fillStyle = a; g.beginPath(); g.arc(0, 0, r * 1.09, 0, 7); g.fill(); g.fillStyle = PAPER; g.beginPath(); for (let i = 0; i <= 40; i++) { const q = i / 40 * 6.283, e = r * (1 + Math.sin(i * 2.4) * .012); g.lineTo(Math.cos(q) * e, Math.sin(q) * e); } g.fill(); g.fillStyle = INK; g.font = `900 ${r * 1.3}px Impact, "Arial Black", sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(n, 0, r * .06); g.restore(); };
 
+/** A clean page of the frame's shape. */
+export function page(g) { const cw = g.canvas.width, ch = g.canvas.height; TALL = cw / ch < 1.2; W = TALL ? 1080 : 1080 * cw / ch; H = TALL ? 1080 * ch / cw : 1080; g.setTransform(cw / W, 0, 0, cw / W, 0, 0); g.clearRect(0, 0, W, H); return { W, H, TALL, black: a => { g.fillStyle = `rgba(0,0,0,${a})`; g.fillRect(0, 0, W, H); } }; }
+export { EASE, RED, text, width, show, wrap, fit, foot, line, slap, disc };
+
 export function drawCards(g, t, lang = 'en') {
-  const L = WORDS[lang], black = a => { g.fillStyle = `rgba(0,0,0,${a})`; g.fillRect(0, 0, W, H); }; const cw = g.canvas.width, ch = g.canvas.height; TALL = cw / ch < 1.2; W = TALL ? 1080 : 1080 * cw / ch; H = TALL ? 1080 * ch / cw : 1080; g.setTransform(cw / W, 0, 0, cw / W, 0, 0); g.clearRect(0, 0, W, H);
+  const L = WORDS[lang], { black } = page(g);
   if (t < .35) black(1 - t / .35);
   show(g, t, 5, 7.5, u => { const e = EASE(u / 1.2); text(g, L.riga, W / 2, TALL ? H * .4 : 565, 128, { align: 'center', space: 4 + 5 * e, shadow: .45 }); }, { quick: .7, out: .5 });
   L.no.forEach((s, i) => line(g, t, 10 + i * 2, 11.92 + i * 2, s, 92));

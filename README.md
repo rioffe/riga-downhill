@@ -9,12 +9,14 @@ A Three.js game about the plywood go-karts we built as kids in 1980s Riga: beari
 3. **Crew** – your racing name and three rivals from the block.
 4. **Hill** – Arkādijas parks, Mežaparks or Bastejkalns.
 
+**Winter:** the switch at the top of the garage turns the karts into sleds and puts snow on all three hills. A sled has no steering: you lean and dig a heel into the snow, and only hold on to the rope. Everyone gets winter clothes: a puffer jacket, a ski suit, a sheepskin or a patterned sweater, a coat with a fur collar for girls, fur hats, scarves, felt boots or moon boots, and mittens. Best times are kept apart from the summer ones.
+
 ## Controls
 
 | Key | Action |
 | --- | --- |
-| ← → / A D | Pull the rope (steer) |
-| ↓ / S | Drag your feet (brake) |
+| ← → / A D | Pull the rope (steer). On a sled: lean and dig in a heel |
+| ↓ / S | Drag your feet, or both heels (brake) |
 | Space / ↑ | Tap at the start so your friend pushes you off |
 | R | Back onto the path |
 | Esc / P | Pause |
@@ -35,7 +37,12 @@ No build step: plain ES modules. Serve the folder with `python3 -m http.server` 
 | `js/riga.js` | Riga on the horizon: a small model of the Old Town, drawn once into the backdrop |
 | `js/foliage.js` | Procedural trees, grass, wind |
 | `js/kart.js` | Karts and kids (posed with IK) |
-| `js/hats.js` | Helmets, caps and knitted beanies, fitted to the head, with the hair pressed under them |
+| `js/sled.js` | Sleds, and how you ride one |
+| `js/winter.js`, `js/fur.js` | Winter clothes, boots, mittens, scarves; fur |
+| `js/scarf.js` | The scarf: one knitted band, simulated as a chain that hangs, rests on the coat and flies in the wind |
+| `js/braids.js` | Two braids over winter clothes: chains like the scarf, which hang over it and lie on the coat |
+| `js/snow.js`, `js/trails.js` | Snow on the ground and on everything else, snowmen, the New Year's tree; the tracks sleds leave |
+| `js/hats.js` | Helmets, caps, knitted beanies and fur hats, fitted to the head, with the hair pressed under them |
 | `js/clothes.js` | A dress, dungarees, a cardigan, two braids, ribbons, socks, sandals and beads, cut from the models' own shirts and jeans |
 | `js/driver.js` | Optional realistic people: skinned characters, posed with the same targets |
 | `js/lang.js` | Every word on the screen, in English, Latvian and Russian |
@@ -43,11 +50,11 @@ No build step: plain ES modules. Serve the folder with `python3 -m http.server` 
 | `js/render.js` | Quality levels, sky, haze, bloom, sun shafts, film grade |
 | `js/assets.js`, `js/fx.js` | Texture loading; dust, sparks, pollen |
 
-- `node test/sim.mjs` races AI karts on every hill headlessly and fails if any kart doesn't finish.
+- `node test/sim.mjs` races AI karts and sleds on every hill headlessly and fails if any of them doesn't finish.
 - `node test/trees.mjs` rolls karts at every tree, lamp and bench and fails if any part of one gets inside.
 - `node test/lang.mjs` checks that no language is missing any words.
-- `index.html?race&auto&sim=600` skips the garage, puts your kart on autopilot and fast-forwards 600 frames. Add `&hill=meza` to choose a hill and `&q=low|medium|high` to fix the graphics quality.
-- `python3 trailer/make_trailer.py` makes the trailer from the game itself. The script, the score and how it works are in [trailer/SCRIPT.md](trailer/SCRIPT.md).
+- `index.html?race&auto&sim=600` skips the garage, puts your kart on autopilot and fast-forwards 600 frames. Add `&season=winter` for sleds, `&hill=meza` to choose a hill and `&q=low|medium|high` to fix the graphics quality.
+- `python3 trailer/make_trailer.py` makes the trailer from the game itself. The script, the score and how it works are in [trailer/SCRIPT.md](trailer/SCRIPT.md). `--film winter` makes the other one, with sleds and New Year's Eve ([trailer/WINTER.md](trailer/WINTER.md)).
 - The realistic people are not under this repository's MIT licence, see [their terms](assets/people/LICENSE.txt). The game uses modelled kids for anyone missing. `assets/kid.glb` and `assets/kid-girl.glb` drive the player's kart, built with `hair=none tops=tee,knit,flannel`. Their hairstyles for the Rider tab are separate models in `assets/people/hair/`, built with `only=hair` and listed in its `index.json`; the game dyes them. `assets/people/index.json` lists the others by id (the rivals' ids, plus `toms`, `liga`, `edgars` and `dace`, who push the karts), and each needs `<id>.glb` and a light `<id>-lite.glb` for standing beside the road. Build them from [Humanoit](https://github.com/azakhary/humanoit) "Game-ready GLB" exports (plain bone names): `node tools/shrink-character.mjs export.glb assets/people/ilze.glb <folder with node_modules> [lite] size=0.955 girth=0.94 head=1.03 scalp=#a98a52`. Add `tops=tee,knit,flannel wardrobe=<folder>` for sweaters and flannels, where the folder's `knit.glb` is an export of the same body wearing the Slouch knit; a look picks one with `top`, and `knit` sets the sweater's pattern. It needs `three`, `meshoptimizer` and ffmpeg. Then `node tools/pack-character.mjs <folder with node_modules> <model.glb>...` compresses them for the web (needs cwebp). `assets/legs.glb` is the bare lower leg that shows under a dress and in sandals: `node tools/legs.mjs export.glb assets/legs.glb <folder with node_modules>`.
 
 The original idea is in [setting.md](setting.md).

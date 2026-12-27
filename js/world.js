@@ -3,12 +3,13 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { PATH_HALF, STEP, clamp, lerp, hash2, vnoise, mulberry32, profile, buildTrack, placeScenery, SUNK, SIZE } from './sim.js';
 import { tex, canvasTex, pbr } from './assets.js';
-import { U, NOISE, makeSky, skyEnvironment, SKY_SUN_ANGLE, quality } from './render.js';
-import { PlantField, GrassField, GRASS_TINT } from './foliage.js';
+import { U, NOISE, makeSky, skyEnvironment, makeWinterSky, winterEnvironment, SKY_SUN_ANGLE, quality } from './render.js';
+import { PlantField, GrassField, GRASS_TINT, spruce } from './foliage.js';
 import { materials, mesh, rbox, cyl, makeKid, plant as setDown } from './kart.js';
 import { people, isGirl } from './driver.js';
-import { motes } from './fx.js';
+import { motes, snowfall } from './fx.js';
 import { drawRiga, VIEW } from './riga.js';
+import { snowGround, snowMaterial, pillow, snowman, newYearTree } from './snow.js';
 
 const EXT = 45, OUT = 62;           // samples built past each end of the track; terrain half-width
 const LOOK = {
@@ -16,11 +17,18 @@ const LOOK = {
   meza: { sun: -0.6, elev: 34, haze: [0.52, 0.55, 0.54], fog: 0.0031 },
   bastejkalns: { sun: 0.75, elev: 38, haze: [0.52, 0.57, 0.61], fog: 0.0030 },
 };
+/** A winter afternoon: the sun is low, and the air between you and it is full of light. */
+const FROST = {
+  arkadijas: { sun: 0.55, elev: 17, haze: [0.60, 0.64, 0.74], fog: 0.0042, glow: [.62, .36, .16] },
+  meza: { sun: -0.5, elev: 15.5, haze: [0.62, 0.62, 0.70], fog: 0.0044, glow: [.72, .38, .15] },
+  bastejkalns: { sun: 0.66, elev: 18, haze: [0.58, 0.64, 0.76], fog: 0.0040, glow: [.58, .34, .16] },
+};
 const smooth = THREE.MathUtils.smoothstep;
 
+let snowy = false; // while a winter park is being built
 /** The sim's valley, but flattening into a wooded plateau beyond the hedges, where karts never go. */
 function shape(d, s) {
-  const a = Math.abs(d); if (a <= 33) return profile(d, s);
+  const a = Math.abs(d); if (a <= 33) return profile(d, s) + (snowy ? .19 * Math.exp(-(((a - 5.15) / .55) ** 2)) * (.55 + .9 * vnoise(s * .45, d > 0 ? 3 : 8)) : 0); // in winter, what was shovelled off the path lies beside it
   const e = a - 33; return profile(Math.sign(d) * 33, s) + 5 * (1 - Math.exp(-e / 7)) + e * .06 + (vnoise(s * .03 + 5, d * .05) - .5) * 2 * Math.min(1, e / 6);
 }
 
@@ -90,16 +98,18 @@ const xf = (g, x, y, z, rx = 0, ry = 0, rz = 0) => { const c = (g.index ? g.toNo
 const merge = l => { for (const g of l) for (const k of Object.keys(g.attributes)) if (!['position', 'normal', 'uv'].includes(k)) g.deleteAttribute(k); return mergeGeometries(l); };
 
 const worlds = {};
+/** hill: one of HILLS; with winter: true, the same park in the snow. */
 export function getWorld(hill) {
-  if (worlds[hill.id]) return worlds[hill.id];
-  const T = buildTrack(hill), scen = placeScenery(T, hill), M = materials(), rnd = mulberry32(hill.seed * 31 + 77), look = LOOK[hill.id];
+  const key = hill.key || hill.id + (hill.winter ? '-winter' : ''), cold = snowy = !!hill.winter;
+  if (worlds[key]) return worlds[key];
+  const T = buildTrack(hill), scen = placeScenery(T, hill), M = materials(), rnd = mulberry32(hill.seed * 31 + 77), look = { ...(cold ? FROST : LOOK)[hill.id], ...hill.light };
   const scene = new THREE.Scene(), N = T.N, horizon = new THREE.Color(...look.haze);
   let sx = 0, sz = 0; for (let i = 0; i < N; i++) { sx += T.tx[i]; sz += T.tz[i]; }
   const mean = Math.atan2(sx, sz), sunYaw = mean + look.sun, el = look.elev * Math.PI / 180; // low sun, ahead and to one side: long shadows, lit leaves
-  const sunDir = V(Math.sin(sunYaw) * Math.cos(el), Math.sin(el), Math.cos(sunYaw) * Math.cos(el)), rot = Math.atan2(sunDir.z, sunDir.x) - SKY_SUN_ANGLE, glow = new THREE.Color(.52, .35, .17);
-  scene.fog = new THREE.FogExp2(horizon, look.fog); scene.environment = skyEnvironment(rot, .56);
-  const sky = makeSky(rot, horizon); scene.add(sky);
-  const sun = new THREE.DirectionalLight(0xffdfb4, 5.2); sun.castShadow = true;
+  const sunDir = V(Math.sin(sunYaw) * Math.cos(el), Math.sin(el), Math.cos(sunYaw) * Math.cos(el)), rot = Math.atan2(sunDir.z, sunDir.x) - SKY_SUN_ANGLE, glow = new THREE.Color(...(look.glow || [.52, .35, .17]));
+  scene.fog = new THREE.FogExp2(horizon, look.fog); scene.environment = cold ? winterEnvironment(sunDir, .7, look.night) : skyEnvironment(rot, .56);
+  const sky = cold ? makeWinterSky(horizon, look.night) : makeSky(rot, horizon); scene.add(sky);
+  const sun = new THREE.DirectionalLight(cold ? 0xffc890 : 0xffdfb4, cold ? 4.6 : 5.2); sun.castShadow = true;
   Object.assign(sun.shadow.camera, { left: -46, right: 46, top: 46, bottom: -46, near: 1, far: 260 }); sun.shadow.bias = -.00025; sun.shadow.normalBias = .045; sun.shadow.radius = 1.6; scene.add(sun, sun.target);
 
   // cross-section frames, continued in a straight line past both ends
@@ -121,7 +131,7 @@ export function getWorld(hill) {
   // ---- plants: the sim's trees (which karts can hit) plus a dense wood behind the hedges
   const plants = [], shadeGrid = new Map(), cell = 4, addShade = (x, z, r, a) => { for (let u = Math.floor((x - r) / cell); u <= Math.floor((x + r) / cell); u++) for (let v = Math.floor((z - r) / cell); v <= Math.floor((z + r) / cell); v++) { const k = u + ',' + v; (shadeGrid.get(k) || shadeGrid.set(k, []).get(k)).push([x, z, r, a]); } };
   const shadeAt = (x, z) => { let q = 1; for (const [a, b, r, s] of shadeGrid.get(Math.floor(x / cell) + ',' + Math.floor(z / cell)) || []) { const d = Math.hypot(x - a, z - b) / r; if (d < 1) q *= 1 - s * (1 - d * d); } return Math.max(q, .3); };
-  const tintFor = (kind, a, b) => { const c = new THREE.Color(); if (kind === 'birch') c.setHSL(.2 + a * .05, .3, .62 + b * .16); else if (kind === 'linden') c.setHSL(.24 + a * .06, .3, .55 + b * .16); else c.setHSL(.28 + a * .06, .16, .56 + b * .16); if (a > .965 && kind !== 'pine') c.setHSL(.13, .55, .62); return c.multiplyScalar(1.12); };
+  const tintFor = (kind, a, b) => { const c = new THREE.Color(); if (cold) return kind === 'pine' || kind === 'spruce' ? c.setRGB(.92 + a * .12, .96 + b * .1, 1) : c.setRGB(.93 + a * .07, .94 + b * .05, 1); if (kind === 'birch') c.setHSL(.2 + a * .05, .3, .62 + b * .16); else if (kind === 'linden') c.setHSL(.24 + a * .06, .3, .55 + b * .16); else c.setHSL(.28 + a * .06, .16, .56 + b * .16); if (a > .965 && kind !== 'pine') c.setHSL(.13, .55, .62); return c.multiplyScalar(1.12); };
   const plant = (kind, x, y, z, sc, rotY) => { const a = hash2(x, z), b = hash2(z, x + 3); plants.push({ kind, variant: Math.floor(a * 97), x, y, z, sc, sy: .92 + b * .2, rot: rotY, tint: tintFor(kind, hash2(x + 1, z), b), lean: (b - .5) * .07 }); if (kind !== 'bush') { addShade(x, z, 3.4 * sc, .3); addShade(x, z, .9 * sc, .55); } else addShade(x, z, 1.3 * sc, .5); };
   for (const t of scen.trees) { const f = frame(t.i); plant(t.kind, t.x, (Math.abs(t.d) > 33 ? f.h + shape(t.d, f.s) : t.y) + lift(t.i + EXT, t.d) - SUNK, t.z, t.sc * SIZE, t.rot); }
   for (const b of scen.bushes) { const f = frame(b.i); plant('bush', b.x, (Math.abs(b.d) > 33 ? f.h + shape(b.d, f.s) : b.y) + lift(b.i + EXT, b.d) - .08, b.z, b.sc * .95, b.x); }
@@ -130,7 +140,7 @@ export function getWorld(hill) {
     for (let q = 0; q < (past ? 2 : 1.5); q++) { const d = past ? lerp(PATH_HALF + 3, 58, rnd()) : lerp(34, 60, Math.pow(rnd(), 1.2)); if (d > ext[a][s] - 1) continue; const p = at(f, a, d * sd); if (f.k * sd > 0 && Math.abs(p.d) < d - 3) continue; plant(rnd() < hill.pines ? (rnd() < .4 ? 'spruce' : 'pine') : (rnd() < .4 ? 'birch' : rnd() < .85 ? 'linden' : 'spruce'), p.x + (rnd() - .5) * 2, p.y - .15, p.z + (rnd() - .5) * 2, .9 + rnd() * .55, rnd() * 6.28); }
     if (rnd() < .55) { const d = lerp(31.5, 36, rnd()); if (d < ext[a][s] - 1) { const p = at(f, a, d * sd); if (Math.abs(p.d) > d - 3) plant('bush', p.x, p.y - .1, p.z, 1.2 + rnd() * .9, rnd() * 6); } } // the hedge
   }
-  const field = new PlantField(scene, plants, true);
+  const field = new PlantField(scene, plants, true, cold);
 
   // ---- ground
   const cols = [60, 52, 45, 39, 35, 32, 29, 26, 23, 20, 17.5, 15, 13, 11, 9.5, 8.2, 7.1, 6.2, 5.5, 4.95, 4.55, 4.2], lanes = [...cols.map(d => -d), 0, ...cols.slice().reverse()];
@@ -144,8 +154,8 @@ export function getWorld(hill) {
     } });
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('aSD', new THREE.Float32BufferAttribute(sd, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(idx); g.computeVertexNormals(); return g;
   };
-  const ground = new THREE.Mesh(ribbon(lanes, 0, true), terrainMaterial('ground')); ground.receiveShadow = true; scene.add(ground);
-  const path = new THREE.Mesh(ribbon([-PATH_HALF, -3.3, -2.2, -1.1, 0, 1.1, 2.2, 3.3, PATH_HALF], .02, false), terrainMaterial('path')); path.receiveShadow = true; scene.add(path);
+  const ground = new THREE.Mesh(ribbon(lanes, 0, true), cold ? snowGround('ground') : terrainMaterial('ground')); ground.receiveShadow = true; scene.add(ground);
+  const path = new THREE.Mesh(ribbon([-PATH_HALF, -3.3, -2.2, -1.1, 0, 1.1, 2.2, 3.3, PATH_HALF], .02, false), cold ? snowGround('path') : terrainMaterial('path')); path.receiveShadow = true; scene.add(path);
   // the height of the ground as it is drawn, for whatever stands on it
   const net = m => { const sd = m.geometry.attributes.aSD, p = m.geometry.attributes.position.array; let n = 1; while (sd.getX(n) === sd.getX(0)) n++; const rows = sd.count / n; return { p, n, rows, s0: sd.getX(0), ds: (sd.getX(sd.count - 1) - sd.getX(0)) / (rows - 1) }; };
   // the height of triangle a b c over x z, or null beside it
@@ -156,46 +166,48 @@ export function getWorld(hill) {
     return null;
   };
   const floor = (x, z, i) => { const q = T.sample(x, z, i, spot), s = q.s; return read(road, x, z, s) ?? read(wood, x, z, s) ?? q.h; };
-  const plain = new THREE.Mesh(new THREE.CircleGeometry(1450, 48), new THREE.MeshStandardMaterial({ color: 0x3c4a2a, roughness: 1 })); plain.rotation.x = -Math.PI / 2; plain.position.set(T.px[N - 1], T.H[N - 1] - 9, T.pz[N - 1]); scene.add(plain);
+  const plain = new THREE.Mesh(new THREE.CircleGeometry(1450, 48), new THREE.MeshStandardMaterial({ color: cold ? 0xb9c6da : 0x3c4a2a, roughness: 1 })); plain.rotation.x = -Math.PI / 2; plain.position.set(T.px[N - 1], T.H[N - 1] - 9, T.pz[N - 1]); scene.add(plain);
+
+  let W_tree = null;
 
   // ---- granite kerb stones, some sunk or shifted
   const m4 = new THREE.Matrix4(), q4 = new THREE.Quaternion(), e4 = new THREE.Euler(), col = new THREE.Color(), kerb = [];
   for (let a = 4; a < F.length - 4; a++) for (const sd of [-1, 1]) for (let k = 0; k < 2; k++) {
-    if (rnd() < .06) continue; const f = F[a], g = F[a + 1], t = (k + .5) / 2, x = lerp(f.x + f.sx * sd * 4.5, g.x + g.sx * sd * 4.5, t), z = lerp(f.z + f.sz * sd * 4.5, g.z + g.sz * sd * 4.5, t), y = lerp(f.h, g.h, t), dx = g.x + g.sx * sd * 4.5 - f.x - f.sx * sd * 4.5, dz = g.z + g.sz * sd * 4.5 - f.z - f.sz * sd * 4.5, l = Math.hypot(dx, dz);
+    if (rnd() < .06 || cold) continue; const f = F[a], g = F[a + 1], t = (k + .5) / 2, x = lerp(f.x + f.sx * sd * 4.5, g.x + g.sx * sd * 4.5, t), z = lerp(f.z + f.sz * sd * 4.5, g.z + g.sz * sd * 4.5, t), y = lerp(f.h, g.h, t), dx = g.x + g.sx * sd * 4.5 - f.x - f.sx * sd * 4.5, dz = g.z + g.sz * sd * 4.5 - f.z - f.sz * sd * 4.5, l = Math.hypot(dx, dz);
     kerb.push({ m: new THREE.Matrix4().compose(V(x, y - .02 - rnd() * .025, z), q4.setFromEuler(e4.set(-Math.atan2(g.h - f.h, l) + (rnd() - .5) * .03, Math.atan2(dx, dz) + (rnd() - .5) * .05, (rnd() - .5) * .16, 'YXZ')), V(1, 1, l / 2 * .985)), c: .55 + rnd() * .4, z: shadeAt(x, z) });
   }
   const km = new THREE.InstancedMesh(rbox(.15, .12, 1, .012), pbr('concrete_floor_worn_001', 1.5, 1.5, { color: 0xe8e0d0 }), kerb.length); kerb.forEach((k, i) => { km.setMatrixAt(i, k.m); km.setColorAt(i, col.setRGB(k.c * 3.4 * k.z, k.c * 3.3 * k.z, k.c * 3.05 * k.z)); }); km.receiveShadow = true; km.castShadow = false; km.frustumCulled = false; scene.add(km);
 
   // ---- grass and flowers in chunks
-  const chunks = [], meadow = hill.id === 'meza' ? .75 : 1;
+  const chunks = [], meadow = (hill.id === 'meza' ? .75 : 1) * (cold ? .16 : 1); // only the tallest stalks stick out of the snow
   for (let a = EXT - 14; a < N + EXT - 12; a += 10) {
     const n = Math.round(9000 * meadow), G = new Float32Array(n * 7), Fl = []; let c = 0;
     for (let i = 0; i < n; i++) {
       const t = a + rnd() * 10, i0 = Math.min(F.length - 2, t | 0), u = t - i0, f = F[i0], g = F[i0 + 1], sd = rnd() < .5 ? -1 : 1, d = sd * (PATH_HALF + .22 + Math.pow(rnd(), 1.55) * 21); if (Math.abs(d) > ext[i0][sd > 0 ? 1 : 0]) continue; if (f.k * d > 0 && Math.abs(d * f.k) > .75) continue;
-      const x = lerp(f.x + f.sx * d, g.x + g.sx * d, u), z = lerp(f.z + f.sz * d, g.z + g.sz * d, u), sh = shadeAt(x, z), cl = vnoise(x * .35, z * .35); if (rnd() > .25 + cl * .9 || rnd() > sh * 1.35) continue;
+      const x = lerp(f.x + f.sx * d, g.x + g.sx * d, u), z = lerp(f.z + f.sz * d, g.z + g.sz * d, u), sh = shadeAt(x, z), cl = vnoise(x * .35, z * .35); if (rnd() > .25 + cl * .9 || rnd() > sh * 1.35 || (cold && (cl < .5 || Math.abs(d) < PATH_HALF + 1.6))) continue;
       const y = lerp(f.h + shape(d, f.s) + lift(i0, d), g.h + shape(d, g.s) + lift(i0 + 1, d), u) - .02, edge = clamp((Math.abs(d) - PATH_HALF) / 3.5, 0, 1), o = c * 7; G[o] = x; G[o + 1] = y; G[o + 2] = z; G[o + 3] = rnd() * 6.283; G[o + 4] = (.1 + .13 * edge + .17 * cl * edge) * (.75 + rnd() * .6); G[o + 5] = rnd(); G[o + 6] = rnd(); c++;
-      if (rnd() < .05 * smooth(vnoise(x * .12 + 30, z * .12), .45, .8)) { const kind = vnoise(x * .06 + 9, z * .06); Fl.push(x, y, z, rnd() * 6.283, .22 + rnd() * .16, rnd(), clamp(kind + (rnd() - .5) * .5, 0, 1)); }
+      if (!cold && rnd() < .05 * smooth(vnoise(x * .12 + 30, z * .12), .45, .8)) { const kind = vnoise(x * .06 + 9, z * .06); Fl.push(x, y, z, rnd() * 6.283, .22 + rnd() * .16, rnd(), clamp(kind + (rnd() - .5) * .5, 0, 1)); }
     }
     const f = F[Math.min(F.length - 1, a + 5)]; chunks.push({ grass: G.slice(0, c * 7), flowers: new Float32Array(Fl), cx: f.x, cy: f.h + 3, cz: f.z, r: 30 });
   }
-  const grass = new GrassField(scene, chunks);
+  const grass = new GrassField(scene, chunks, cold);
 
   // ---- fallen leaves gathering along the edges
-  { const list = [], n = N * 14; const lg = new THREE.BufferGeometry(); lg.setAttribute('position', new THREE.Float32BufferAttribute([0, 0, -.045, .024, .008, 0, 0, .003, .05, -.024, .008, 0], 3)); lg.setIndex([0, 3, 2, 0, 2, 1]); lg.computeVertexNormals();
+  if (!cold) { const list = [], n = N * 14; const lg = new THREE.BufferGeometry(); lg.setAttribute('position', new THREE.Float32BufferAttribute([0, 0, -.045, .024, .008, 0, 0, .003, .05, -.024, .008, 0], 3)); lg.setIndex([0, 3, 2, 0, 2, 1]); lg.computeVertexNormals();
     const im = new THREE.InstancedMesh(lg, new THREE.MeshStandardMaterial({ roughness: .8, side: THREE.DoubleSide }), n); let c = 0;
     for (let i = 0; i < n; i++) { const a = EXT + rnd() * (N - 2), f = F[a | 0], g = F[(a | 0) + 1], u = a % 1, sd = rnd() < .5 ? -1 : 1, d = sd * (PATH_HALF - Math.pow(rnd(), 2.2) * 4.2), x = lerp(f.x + f.sx * d, g.x + g.sx * d, u), z = lerp(f.z + f.sz * d, g.z + g.sz * d, u); if (rnd() > (1.25 - shadeAt(x, z)) * (.4 + vnoise(x, z))) continue;
       const s = .6 + rnd() * .8; im.setMatrixAt(c, m4.compose(V(x, lerp(f.h + profile(d, f.s), g.h + profile(d, g.s), u) + .026, z), q4.setFromEuler(e4.set((rnd() - .5) * .5, rnd() * 6.28, (rnd() - .5) * .5)), V(s, s, s))); im.setColorAt(c++, col.setHSL(.085 + rnd() * .09, .55, .16 + rnd() * .22)); } im.count = c; im.receiveShadow = true; im.frustumCulled = false; scene.add(im); }
 
   // ---- decals: chalk drawings by the start, painted lines
   const decal = (s0, d0, wid, len, map, o = {}) => { const g = new THREE.PlaneGeometry(1, 1, 8, 8), p = g.attributes.position; for (let i = 0; i < p.count; i++) { const s = s0 + p.getY(i) * len, d = d0 - p.getX(i) * wid, a = s / STEP + EXT, f = F[a | 0], h = F[(a | 0) + 1], u = a % 1; p.setXYZ(i, lerp(f.x + f.sx * d, h.x + h.sx * d, u), 0, lerp(f.z + f.sz * d, h.z + h.sz * d, u)); p.setY(i, floor(p.getX(i), p.getZ(i), Math.round(s / STEP)) + .003); } g.computeVertexNormals(); const m = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ map, transparent: true, roughness: .95, depthWrite: false, polygonOffset: true, polygonOffsetFactor: 0, polygonOffsetUnits: -16, ...o })); m.receiveShadow = true; m.renderOrder = 1; scene.add(m); };
-  decal(T.pre + 7, 2.6, 2.2, 2.6, chalkTex(0)); decal(T.pre + 5, -2.4, 1.8, 1.8, chalkTex(1)); decal(T.pre + 13, 0, 1.6, 2.2, chalkTex(2)); decal(T.pre - 11, -.4, 1.7, 1.7, chalkTex(1)); for (let s = T.pre + 60; s < T.finishS - 30; s += 90 + rnd() * 90) decal(s, (rnd() - .5) * 4, 1.5, 1.7, chalkTex(1 + (rnd() * 2 | 0)));
-  const worn = checker => canvasTex(1024, 96, (g, w, h) => { const q = 32; for (let x = 0; x < w; x += q) for (let y = 0; y < h; y += q) { g.fillStyle = checker && ((x + y) / q) % 2 ? 'rgba(20,20,20,.85)' : 'rgba(238,234,222,.92)'; g.fillRect(x, y, q, q); } g.globalCompositeOperation = 'destination-out'; for (let i = 0; i < 2600; i++) { g.fillStyle = `rgba(0,0,0,${Math.random() * .7})`; g.fillRect(Math.random() * w, Math.random() * h, 1 + Math.random() * 6, 1 + Math.random() * 3); } });
+  if (!cold) { decal(T.pre + 7, 2.6, 2.2, 2.6, chalkTex(0)); decal(T.pre + 5, -2.4, 1.8, 1.8, chalkTex(1)); decal(T.pre + 13, 0, 1.6, 2.2, chalkTex(2)); decal(T.pre - 11, -.4, 1.7, 1.7, chalkTex(1)); for (let s = T.pre + 60; s < T.finishS - 30; s += 90 + rnd() * 90) decal(s, (rnd() - .5) * 4, 1.5, 1.7, chalkTex(1 + (rnd() * 2 | 0))); }
+  const red = cold ? '190,30,45' : '20,20,20', worn = checker => canvasTex(1024, 96, (g, w, h) => { const q = 32; for (let x = 0; x < w; x += q) for (let y = 0; y < h; y += q) { g.fillStyle = checker && ((x + y) / q) % 2 ? `rgba(${red},.85)` : cold ? checker ? 'rgba(250,252,255,.5)' : `rgba(${red},.8)` : 'rgba(238,234,222,.92)'; g.fillRect(x, y, q, q); } g.globalCompositeOperation = 'destination-out'; for (let i = 0; i < 2600; i++) { g.fillStyle = `rgba(0,0,0,${Math.random() * .7})`; g.fillRect(Math.random() * w, Math.random() * h, 1 + Math.random() * 6, 1 + Math.random() * 3); } });
   decal(T.pre, 0, 8.7, .55, worn(false)); decal(T.finishS, 0, 8.7, .9, worn(true));
 
   // ---- furniture
   const inst = (geo, mat, list, shadow = true) => { if (!list.length) return; const im = new THREE.InstancedMesh(geo, mat, list.length); list.forEach((p, i) => im.setMatrixAt(i, m4.compose(V(p.x, p.y, p.z), q4.setFromEuler(e4.set(0, p.ry, 0)), V(1, 1, 1)))); im.castShadow = shadow; im.receiveShadow = true; im.frustumCulled = false; scene.add(im); };
   const lamps = scen.props.filter(p => p.type === 'lamp').map(p => ({ ...p, ry: p.th + (p.side > 0 ? Math.PI : 0) })), benches = scen.props.filter(p => p.type === 'bench').map(p => ({ ...p, ry: p.th + (p.side > 0 ? Math.PI : 0) }));
-  const cast = new THREE.MeshStandardMaterial({ color: 0x1f3129, metalness: .55, roughness: .5 }), globe = new THREE.MeshPhysicalMaterial({ color: 0xf6f1e2, roughness: .25, emissive: 0xffe2b0, emissiveIntensity: .12, clearcoat: 1 });
+  const cast = new THREE.MeshStandardMaterial({ color: 0x1f3129, metalness: .55, roughness: .5 }), globe = new THREE.MeshPhysicalMaterial({ color: 0xf6f1e2, roughness: .25, emissive: cold ? 0xffb45e : 0xffe2b0, emissiveIntensity: look.night ? 7 : cold ? 2.3 : .12, clearcoat: 1 }); // lit early in winter
   const post = new THREE.LatheGeometry([[0, 0], [.17, 0], [.17, .1], [.13, .16], [.12, .5], [.14, .55], [.09, .62], [.065, .9], [.05, 2.9], [.075, 2.95], [.045, 3.02], [.04, 3.4], [.11, 3.46], [.12, 3.52], [0, 3.52]].map(p => new THREE.Vector2(...p)), 20);
   inst(post, cast, lamps); inst(xf(new THREE.SphereGeometry(.2, 28, 20), 0, 3.7, 0), globe, lamps);
   { // a slatted bench on cast-iron scrolls, facing the path (+x)
@@ -206,12 +218,18 @@ export function getWorld(hill) {
     const bins = benches.map(p => ({ ...p, x: p.x + Math.sin(p.th) * 1.5, z: p.z + Math.cos(p.th) * 1.5 })).map(p => ({ ...p, y: T.heightAt(p.x, p.z, p.i) - .04 })); // concrete urn beside each bench
     inst(new THREE.LatheGeometry([[0, 0], [.13, 0], [.15, .06], [.1, .12], [.2, .4], [.24, .58], [.21, .6], [.17, .4], [0, .36]].map(p => new THREE.Vector2(...p)), 18), pbr('concrete_floor_worn_001', 2, 1, { color: 0xfff6e4 }), bins);
   }
+  if (cold) { // snow on all of it
+    const W_ = snowMaterial(); inst(xf(pillow(.33, .15, .33), 0, 3.84, 0), W_, lamps); inst(merge([xf(pillow(.5, .13, 1.76, 2), .05, .47, 0), xf(pillow(.1, .09, 1.72, 5), -.29, .9, 0)]), W_, benches);
+    inst(xf(pillow(.42, .17, .42, 3), 0, .57, 0), W_, benches.map(p => ({ ...p, x: p.x + Math.sin(p.th) * 1.5, z: p.z + Math.cos(p.th) * 1.5 })).map(p => ({ ...p, y: T.heightAt(p.x, p.z, p.i) - .04 })));
+    inst(pillow(.75, .16, .75, 4), W_, [...lamps, ...benches].map(p => ({ ...p, y: p.y - .02 })), false);
+  }
   // start and finish gates: rough poles, a hand-lettered sheet, bunting
   const flags = [];
   const gate = (s, text, checker) => {
     const i = Math.round(s / STEP), g = new THREE.Group(); g.position.set(T.px[i], T.H[i], T.pz[i]); g.rotation.y = T.headingAt(i); scene.add(g); const y5 = profile(5.6, s);
     for (const x of [-5.6, 5.6]) { mesh(cyl(.055, .08, 4.3, 12), M.beam, x, 2.1 + y5, 0, g).rotation.z = (x > 0 ? 1 : -1) * .02; mesh(cyl(.03, .035, 2.4, 8), M.beam, x + Math.sign(x) * .62, 1.05 + y5, 0, g).rotation.z = Math.sign(x) * .5; }
     const bg = new THREE.PlaneGeometry(10.9, 1.15, 40, 4), p = bg.attributes.position; for (let k = 0; k < p.count; k++) { const u = p.getX(k) / 5.45; p.setY(k, p.getY(k) - .16 * (1 - u * u)); p.setZ(k, Math.sin(u * 9) * .05 + Math.sin(u * 23 + p.getY(k) * 3) * .018); } bg.computeVertexNormals();
+    if (cold) for (const x of [-5.6, 5.6]) mesh(pillow(.2, .1, .2), snowMaterial(), x - Math.sign(x) * .04, 4.25 + y5, 0, g);
     const b = mesh(bg, new THREE.MeshStandardMaterial({ map: bannerTex(text, checker), normalMap: tex.hessian_230.nor, normalScale: new THREE.Vector2(.3, .3), roughness: .95 }), 0, 3.62, 0, g); b.rotation.y = Math.PI;
     const rg = bg.clone(), ru = rg.attributes.uv, rm = b.material.clone(); for (let k = 0; k < ru.count; k++) ru.setX(k, 1 - ru.getX(k)); rm.side = THREE.BackSide; mesh(rg, rm, 0, 0, 0, b); // lettered on the other side too
     for (const [z0, z1] of [[0, 9], [0, -9]]) for (const sd of [-1, 1]) for (let k = 0; k < 16; k++) { const t = (k + .5) / 16; flags.push({ x: g.position.x + T.sx[i] * sd * 5.6 + T.tx[i] * lerp(z0, z1, t), z: g.position.z + T.sz[i] * sd * 5.6 + T.tz[i] * lerp(z0, z1, t), y: T.heightAt(g.position.x + T.tx[i] * lerp(z0, z1, t), g.position.z + T.tz[i] * lerp(z0, z1, t), i) + y5 + lerp(4, 1.7, t) - Math.sin(t * Math.PI) * .5, r: T.headingAt(i), k }); }
@@ -221,9 +239,14 @@ export function getWorld(hill) {
   { // straw bales across the run-out
     const straw = new THREE.MeshStandardMaterial({ roughness: 1, map: canvasTex(256, 256, (g, w, h) => { g.fillStyle = '#a98a45'; g.fillRect(0, 0, w, h); for (let i = 0; i < 4200; i++) { g.strokeStyle = `hsl(${40 + Math.random() * 10},${40 + Math.random() * 25}%,${32 + Math.random() * 42}%)`; g.lineWidth = .8 + Math.random() * 1.4; const x = Math.random() * w, y = Math.random() * h, a = (Math.random() - .5) * 1.1, l = 8 + Math.random() * 26; g.beginPath(); g.moveTo(x, y); g.lineTo(x + Math.cos(a) * l, y + Math.sin(a) * l); g.stroke(); } }, true) });
     const i = N - 3, g = new THREE.Group(); g.position.set(T.px[i], T.H[i], T.pz[i]); g.rotation.y = T.headingAt(i); scene.add(g); const bg = rbox(1.08, .5, .55, .05);
-    for (let x = -7; x <= 7; x += 1.12) for (let k = 0; k < (Math.abs(x) < 4 ? 1 : 2); k++) { const b = mesh(bg, straw, x + k * .4, .27 + k * .48 + (Math.abs(x) > 4.4 ? .1 : 0), 0, g); b.rotation.y = (rnd() - .5) * .22; for (const o of [-.28, .28]) mesh(rbox(.018, .515, .565, .004), M.rope, o, 0, 0, b); }
+    for (let x = -7; x <= 7; x += 1.12) for (let k = 0; k < (Math.abs(x) < 4 ? 1 : 2); k++) { const b = mesh(bg, straw, x + k * .4, .27 + k * .48 + (Math.abs(x) > 4.4 ? .1 : 0), 0, g); b.rotation.y = (rnd() - .5) * .22; for (const o of [-.28, .28]) mesh(rbox(.018, .515, .565, .004), M.rope, o, 0, 0, b); if (cold && (k || Math.abs(x) < 4)) mesh(pillow(1.1, .15, .6, x), snowMaterial(), 0, .24, 0, b); }
   }
-  { // a yellow kvass barrel by the finish
+  if (cold) { // no kvass now: the New Year's tree stands there, and the children have been building
+    const spot_ = (s, d) => { const i = Math.round(s / STEP), x = T.px[i] + T.sx[i] * d, z = T.pz[i] + T.sz[i] * d; return { x, z, y: floor(x, z, i) - .04, ry: T.headingAt(i) + Math.PI }; };
+    const at_ = spot_(T.finishS + 9, -8.2); W_tree = newYearTree(scene, at_, 6.4, spruce(6.4)); snowman(scene, { ...spot_(T.finishS + 6, 7.4), ry: spot_(T.finishS + 6, 7.4).ry - .5 }, 0); snowman(scene, { ...spot_(T.pre + 10, -6.9), ry: spot_(T.pre + 10, -6.9).ry + .5 }, 1);
+    const mid = T.pre + hill.length * .5 + 7; snowman(scene, { ...spot_(mid, 6.7), ry: spot_(mid, 6.7).ry - .7 }, 2);
+  }
+  if (!cold) { // a yellow kvass barrel by the finish
     const i = Math.round((T.finishS + 7) / STEP), g = new THREE.Group(), d = -7.6; g.position.set(T.px[i] + T.sx[i] * d, T.H[i] + profile(d, i * STEP), T.pz[i] + T.sz[i] * d); g.rotation.y = T.headingAt(i) + Math.PI / 2 + .12; scene.add(g);
     const body = new THREE.MeshPhysicalMaterial({ roughness: .42, clearcoat: .5, map: canvasTex(512, 512, (c, w, h) => { c.fillStyle = '#e0a21a'; c.fillRect(0, 0, w, h); for (let k = 0; k < 500; k++) { c.fillStyle = `rgba(80,45,10,${Math.random() * .12})`; c.fillRect(Math.random() * w, Math.random() * h, 1 + Math.random() * 3, 2 + Math.random() * 60); } }) });
     mesh(new THREE.CylinderGeometry(.62, .62, 1.9, 40, 1), body, 0, 1.12, 0, g).rotation.z = Math.PI / 2;
@@ -235,15 +258,15 @@ export function getWorld(hill) {
   }
   // ---- the block came to watch
   const crowd = [], hats = ['cap', 'knit', 'none', 'cap', 'none', 'helmet'], tees = [['#c8102e', '#ece6d8'], ['#2b5c9e', '#ece6d8'], ['#e2b33a', '#2c4a7a'], ['#3f7d52', '#ece6d8'], ['#d9d2c0', '#a02c2c'], ['#7d4a86', '#e9d8a6']];
-  let girls = 0; const spect = (s, d, k) => { const a = s / STEP, i = clamp(a | 0, 0, N - 2), f = F[i + EXT], x = f.x + f.sx * d + f.tx * (a - i) * STEP, z = f.z + f.sz * d + f.tz * (a - i) * STEP, t = tees[k % 6], kid = makeKid({ a: t[0], b: t[1], hat: hats[(k * 7 + 2) % 6], seed: k + 20, girl: k % 3 === 1, driver: people[k * 7 % people.length], top: ['flannel', 'tee', 'knit', 'tee', 'knit', 'flannel', 'tee'][k % 7], knit: ['star', 'stripes', 'plain', 'zigzag'][k % 4], lite: true, stands: true, ...(isGirl({ driver: people[k * 7 % people.length] }) && { top: ['dress', 'overalls', 'dress', 'cardigan', 'dress'][girls++ % 5], ribbon: ['bows', 'band'][k % 2], socks: ['none', 'stripes', 'star'][k % 3], shoes: k % 4 ? 'keds' : 'sandals', beads: k % 3 === 0 }) }); kid.group.position.set(x, T.heightAt(x, z, i) + .79, z); kid.group.rotation.y = Math.atan2(-f.sx * d, -f.sz * d) + (rnd() - .5) * .9; const sc = .92 + rnd() * .16; kid.group.scale.setScalar(sc); kid.group.position.y -= .79 * (1 - sc); scene.add(kid.group); crowd.push({ kid, ph: rnd() * 6, wild: rnd(), s, i, look: 0 }); };
+  let girls = 0; const spect = (s, d, k) => { const a = s / STEP, i = clamp(a | 0, 0, N - 2), f = F[i + EXT], x = f.x + f.sx * d + f.tx * (a - i) * STEP, z = f.z + f.sz * d + f.tz * (a - i) * STEP, t = tees[k % 6], kid = makeKid({ a: t[0], b: t[1], hat: hats[(k * 7 + 2) % 6], seed: k + 20, girl: k % 3 === 1, driver: people[k * 7 % people.length], top: ['flannel', 'tee', 'knit', 'tee', 'knit', 'flannel', 'tee'][k % 7], knit: ['star', 'stripes', 'plain', 'zigzag'][k % 4], lite: true, stands: true, ...(isGirl({ driver: people[k * 7 % people.length] }) && { top: ['dress', 'overalls', 'dress', 'cardigan', 'dress'][girls++ % 5], ribbon: ['bows', 'band'][k % 2], socks: ['none', 'stripes', 'star'][k % 3], shoes: k % 4 ? 'keds' : 'sandals', beads: k % 3 === 0 }), ...(cold && { winter: true, top: (isGirl({ driver: people[k * 7 % people.length] }) ? ['coat', 'puffer', 'ski', 'coat', 'sheep'] : ['puffer', 'sheep', 'nordic', 'ski', 'puffer'])[k % 5], hat: ['knit', 'ushanka', 'knit', 'knit', 'ushanka'][k * 3 % 5], scarf: 'yes', boots: k % 3 ? 'felt' : 'moon', socks: 'none', beads: false }) }); kid.group.position.set(x, T.heightAt(x, z, i) + .79, z); kid.group.rotation.y = Math.atan2(-f.sx * d, -f.sz * d) + (rnd() - .5) * .9; const sc = .92 + rnd() * .16; kid.group.scale.setScalar(sc); kid.group.position.y -= .79 * (1 - sc); scene.add(kid.group); crowd.push({ kid, ph: rnd() * 6, wild: rnd(), s, i, look: 0 }); };
   let ck = 0; for (const [s0, n] of [[T.pre + 1, 5], [T.finishS - 3, 7], [T.pre + hill.length * .5, 3]]) for (let i = 0; i < n; i++) { const sd = i % 2 ? 1 : -1; spect(s0 + i * 1.5 + rnd(), sd * (6.4 + rnd() * 1.6), ck++); }
 
   // ---- far away: the city
   const w = VIEW.wide, far = 1250, cityYaw = T.headingAt(N - 1), cg = new THREE.CylinderGeometry(far, far, far * (VIEW.high - VIEW.low), 64, 1, true, cityYaw - w / 2, w); cg.attributes.uv.array.forEach((v, i, a) => { if (!(i & 1)) a[i] = 1 - v; }); // seen from inside; Old Town lines up with the finishing straight
   const city = new THREE.Mesh(cg, new THREE.MeshBasicMaterial({ color: new THREE.Color(1.5, 1.5, 1.5), transparent: true, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor, side: THREE.BackSide, fog: false, depthWrite: false })); city.renderOrder = -5; city.frustumCulled = false; scene.add(city);
-  const citySun = Math.sin(sunYaw - cityYaw) > 0 ? -1 : 1, drawCity = () => { const t = drawRiga(W, citySun, horizon, look.elev < 30 ? 1 : 0); if (city.material.map !== t) { city.material.map = t; city.material.needsUpdate = true; } };
+  const citySun = Math.sin(sunYaw - cityYaw) > 0 ? -1 : 1, drawCity = () => { const t = drawRiga(W, citySun, horizon, look.elev < 30 ? 1 : 0, cold, look.night); if (city.material.map !== t) { city.material.map = t; city.material.needsUpdate = true; } };
   const birds = []; for (let i = 0; i < 9; i++) { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute([0, 0, .16, 0, 0, -.12, -.42, 0, -.08, 0, 0, .16, .42, 0, -.08, 0, 0, -.12], 3)); const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ color: 0x1b2026, side: THREE.DoubleSide })); m.frustumCulled = false; scene.add(m); birds.push({ m, r: 16 + i * 3.7, w: .32 + (i % 4) * .07, h: 17 + (i * 5) % 9, ph: i * 1.9 }); }
-  scene.add(motes(500, 26, 26, .5));
+  scene.add(cold ? snowfall(2600, 24) : motes(500, 26, 26, .5));
 
   // minimap
   let mnx = Infinity, mxx = -Infinity, mnz = Infinity, mxz = -Infinity; for (let i = 0; i < N; i++) { mnx = Math.min(mnx, T.px[i]); mxx = Math.max(mxx, T.px[i]); mnz = Math.min(mnz, T.pz[i]); mxz = Math.max(mxz, T.pz[i]); }
@@ -251,7 +274,9 @@ export function getWorld(hill) {
 
   const dir = V(), hand = V(), P = { handL: V(), handR: V(), footL: V(.11, -.755, .02), footR: V(-.11, -.755, -.02), toe: V(0, 0, 1), kneeUp: 0, kneeFwd: 1, kneeOut: .1 }, c = V(), right = V(), up = V();
   const W = {
-    hill, T, scen, scene, sky, sun, map,
+    hill, T, scen, scene, sky, sun, map, tree: W_tree,
+    /** How the camera sees it, for renderFrame. */
+    film: cold ? { exposure: 1.42, bloom: .13, rays: .5, cool: 1 } : {},
     /** How far the drawn ground sits above the simulated one at track position (s, d). */
     /** The height of the drawn ground at x, z; i: a track sample near there. */
     floor,
@@ -270,5 +295,5 @@ export function getWorld(hill) {
       for (const b of birds) { const a = t * b.w + b.ph; b.m.position.set(focus.x + dir.x / dl * 45 + Math.cos(a) * b.r, focus.y + b.h + Math.sin(a * 2.3) * 2, focus.z + dir.z / dl * 45 + Math.sin(a) * b.r); b.m.rotation.set(0, -a, .35); const f = Math.sin(t * 11 + b.ph) * .2 * (Math.sin(t * .8 + b.ph) > -.2 ? 1 : .15), p = b.m.geometry.attributes.position; p.setY(2, f); p.setY(4, f); p.needsUpdate = true; }
     },
   };
-  worlds[hill.id] = W; return W;
+  worlds[key] = W; return W;
 }

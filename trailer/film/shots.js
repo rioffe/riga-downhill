@@ -2,13 +2,10 @@
 // together and returns frame(t, dt), called for every frame in order, t from the start of the shot. frame() places the
 // karts, the kids and the camera and returns what to draw: {scene, focus, post}.
 import { THREE, U, V, clamp, lerp, ease, ramp, mix, vnoise, seed, loadGame, LOOKS, FRIENDS, hill, kart, hide, drive, on, lookAt, kid, stride, cam, shoot, garage, fx, renderFrame, boxOf, restRopes, gaps, pushOff } from './stage.js';
-import { canvas, resize } from '../../js/render.js';
 import { drawCards } from './cards.js';
+import { add, undo, start } from './run.js';
 
 const D = Math.PI / 180, { you, andris, ilze, juris } = LOOKS;
-let props = []; // what this shot has put into a scene, taken out again after it
-const add = (scene, ...list) => { for (const o of list) { const q = o.m?.group || o; scene.add(q); props.push([scene, q]); } };
-const undo = []; // things to put back after the shot
 const RACE = { exposure: 1.3, bloom: .1, rays: .38 }, SHED = { exposure: 1.6, bloom: .14 };
 const steady = (s0, v, d = 0, a = 0) => t => ({ s: s0 + v * t + a * t * t / 2, d: typeof d === 'function' ? d(t) : d });
 const sway = (d, k, w = .22) => t => d + (vnoise(t * .55 + k * 7, k) - .5) * 2 * w;
@@ -251,28 +248,4 @@ const bone = (g, name) => { let b; g.traverse(o => { if (o.isBone && o.name === 
 const headOf = k => bone(k.m.kid.group, 'Head').add(V(0, .06, 0)), footOf = (k, side) => bone(k.m.kid.group, side + 'Foot');
 function kartBlocks() { const w = kart(you, 'donor').m.group.children[1].material; return [-.3, .3].map(z => { const m = new THREE.Mesh(new THREE.BoxGeometry(.34, .105, .09), w); m.position.set(0, .0525, z); m.castShadow = m.receiveShadow = true; return m; }); }
 
-// ---------------------------------------------------------------- running it
-let cur = null, fps = 60;
-export const film = {
-  shots: SHOTS.map(({ id, a, b }) => ({ id, a, b })), ready: false,
-  begin(i, rate = 60) {
-    this.end(); fps = rate; const S = SHOTS[i]; seed(100 + i); fx.clear(); U.uTime.value = S.a; cur = { S, frame: null }; cur.frame = S.set();
-    const warm = Math.round((S.warm ?? .8) * 60); for (let w = warm; w > 0; w--) cur.frame(-w / 60, 1 / 60);
-  },
-  /** Draws frame f of the shot. */
-  frame(f) {
-    const dt = 1 / fps, t = f / fps; U.uTime.value = cur.S.a + t; const r = cur.frame(t, f ? dt : 1e-4);
-    const W = worldOf(r.scene); if (W) { W.W.update(cam, r.focus, U.uTime.value); W.city.position.y += W.cityUp; } if (f === 0) renderFrame(r.scene, cam, r.post); // (the first picture twice: shaders, shadows)
-    renderFrame(r.scene, cam, r.post);
-  },
-  step(f) { U.uTime.value = cur.S.a + f / fps; cur.frame(f / fps, f ? 1 / fps : 1e-4); },
-  end() { for (const [s, o] of props) s.remove(o); props = []; for (const u of undo.splice(0)) u(); cur = null; },
-  jpeg: q => canvas.toDataURL('image/jpeg', q).slice(23), cards: (t, lang) => drawCards(document.querySelector('#cards').getContext('2d'), t, lang),
-};
-let active = null; const seen = new Map();
-function worldOf(scene) { if (!seen.size || !seen.has(scene)) seen.set(scene, [...worldList()].find(H => H.W.scene === scene) || null); const H = seen.get(scene); if (H !== active) { active = H; H?.W.activate(); } return H; }
-function* worldList() { yield* hill.all(); }
-
-await loadGame(); resize(); await Promise.all(['500', '700'].map(w => document.fonts.load(`${w} 40px Oswald`, 'AĪŠŅž Ришта')));
-film.ready = true; window.film = film; film.props = () => props; film.gaps = gaps;
-const at = new URLSearchParams(location.search).get('t'); if (at != null) { const i = SHOTS.findIndex(s => +at < s.b); film.begin(i); film.frame(0); for (let f = 1; f <= (at - SHOTS[i].a) * 60; f++) film.frame(f); film.cards(+at, 'en'); }
+await start(SHOTS, drawCards);

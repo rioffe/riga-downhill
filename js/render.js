@@ -98,6 +98,29 @@ export function makeSky(rot, horizon) {
   m.renderOrder = -10; m.frustumCulled = false; return m;
 }
 
+/** A clear winter afternoon: pale blue above, apricot towards the sun, thin high cloud. d: direction; s: its cosine to the sun. */
+const COLD = `vec3 cold(vec3 d, float s){ float y = max(0., d.y), w = pow(max(0., s), 3.);
+  vec3 c = mix(mix(vec3(.60, .66, .80), vec3(1.05, .74, .50), .25 + .75 * w), vec3(.135, .30, .62), 1. - exp(-y * 3.1));
+  vec2 p = d.xz / (d.y + .16); float wisp = fbm(p * vec2(1.1, 2.7) + 3.), veil = smoothstep(.44, .82, wisp + .22 * fbm(p * 5.3)) * smoothstep(.02, .3, d.y);
+  return mix(c, mix(vec3(.82, .80, .86), vec3(1.5, 1.08, .78), .18 + .82 * w), veil * .72); }`;
+const DARK = `vec3 dark(vec3 d){ float y = max(0., d.y); vec3 c = mix(vec3(.050, .070, .125), vec3(.006, .012, .036), 1. - exp(-y * 3.4)); vec3 q = d * 210., i = floor(q); float h = h21(i.xy + i.z * 17.3), r = length(fract(q) - .5); return c + vec3(.8, .88, 1.) * step(.9965, h) * smoothstep(.34, .0, r) * (.5 + 2.2 * fract(h * 7919.)) * smoothstep(.02, .3, d.y); }`;
+/** night: stars and no sun, for New Year's Eve. */
+export function makeWinterSky(horizon, night = false) {
+  const m = new THREE.Mesh(new THREE.SphereGeometry(1500, 48, 24), new THREE.ShaderMaterial({
+    side: THREE.BackSide, depthWrite: false, fog: false, uniforms: { horizon: { value: horizon }, uSunDir: U.uSunDir, uSunGlow: U.uSunGlow }, vertexShader: skyVert,
+    fragmentShader: `uniform vec3 horizon, uSunDir, uSunGlow; varying vec3 vDir; ${NOISE} ${COLD} ${DARK}
+      void main(){ vec3 d = normalize(vDir); ${night ? 'gl_FragColor = vec4(mix(horizon, dark(d), smoothstep(-.01, .22, d.y)), 1.); return;' : ''} float s = dot(d, uSunDir), q = max(0., s); vec3 haze = horizon + uSunGlow * (pow(q, 5.) + .25 * q), c = mix(haze, cold(d, s), smoothstep(-.01, .16, d.y));
+        c += vec3(1., .74, .45) * (pow(q, 1400.) * 34. + pow(q, 90.) * .7 + pow(q, 12.) * .16); float halo = acos(min(1., q)); c += vec3(1., .86, .7) * .10 * exp(-pow((halo - .384) / .018, 2.)) * smoothstep(0., .1, d.y); // the ring round a winter sun
+        gl_FragColor = vec4(c, 1.); }`,
+  })); m.renderOrder = -10; m.frustumCulled = false; return m;
+}
+/** Light from that sky, and from the snow below it. */
+export function winterEnvironment(sun, gain, night = false) {
+  const s = new THREE.Scene(); s.add(new THREE.Mesh(new THREE.SphereGeometry(10, 48, 24), new THREE.ShaderMaterial({ side: THREE.BackSide, uniforms: { sun: { value: sun }, gain: { value: gain } }, vertexShader: skyVert,
+    fragmentShader: `uniform vec3 sun; uniform float gain; varying vec3 vDir; ${NOISE} ${COLD} void main(){ vec3 d = normalize(vDir); float s = dot(d, sun); vec3 c = cold(d, s), g = mix(vec3(.40, .47, .62), vec3(.72, .58, .48), .3 + .3 * s); gl_FragColor = vec4(mix(g, c, smoothstep(-.04, .04, d.y)) * gain, 1.); ${night ? 'gl_FragColor.rgb = mix(vec3(.10, .13, .22), vec3(.045, .07, .16), smoothstep(-.2, .5, d.y)) * gain;' : ''} }` })));
+  return envFrom(s);
+}
+
 /** Image-based lighting from the HDR sky, rotated so its sun matches the scene's. */
 export function skyEnvironment(rot, gain) {
   const s = new THREE.Scene();
@@ -134,8 +157,8 @@ const rayMat = pass({ t: { value: null }, sun: { value: new THREE.Vector2() }, a
   void main(){ vec2 d = (sun - vUv) * .85 / 28.; vec2 p = vUv + d * h21(gl_FragCoord.xy); vec3 c = vec3(0.); float w = 1.;
     for (int i = 0; i < 28; i++) { vec2 q = clamp(p, .002, .998); vec3 s = texture2D(t, q).rgb; float l = max(s.r, max(s.g, s.b)); c += min(s * smoothstep(.75, 1.6, l), vec3(3.)) * w; w *= .955; p += d; }
     float r = length((sun - vUv) * vec2(1.6, 1.)); gl_FragColor = vec4(c / 28. * amt * exp(-r * 1.3), 1.); }`);
-const finalMat = pass({ t: { value: null }, bloom: { value: null }, rays: { value: null }, blur: { value: 0 }, exposure: { value: 1 }, time: { value: 0 }, bloomAmt: { value: 0.12 }, aspect: { value: 1 }, center: { value: new THREE.Vector2(0.5, 0.5) } },
-  `uniform sampler2D t, bloom, rays; uniform float blur, exposure, time, bloomAmt, aspect; uniform vec2 center; ${NOISE}
+const finalMat = pass({ t: { value: null }, bloom: { value: null }, rays: { value: null }, blur: { value: 0 }, exposure: { value: 1 }, time: { value: 0 }, bloomAmt: { value: 0.12 }, cool: { value: 0 }, aspect: { value: 1 }, center: { value: new THREE.Vector2(0.5, 0.5) } },
+  `uniform sampler2D t, bloom, rays; uniform float blur, exposure, time, bloomAmt, aspect, cool; uniform vec2 center; ${NOISE}
   vec3 aces(vec3 c){ // Stephen Hill's fit
     c = mat3(.59719,.07600,.02840,.35458,.90834,.13383,.04823,.01566,.83777) * c;
     c = (c * (c + .0245786) - .000090537) / (c * (.983729 * c + .4329510) + .238081);
@@ -148,7 +171,7 @@ const finalMat = pass({ t: { value: null }, bloom: { value: null }, rays: { valu
     c = aces(c * exposure);
     float l = dot(c, vec3(.2126, .7152, .0722));
     c = mix(vec3(l), c, 1.1);                                              // a little more colour
-    c += vec3(.012, .008, .016) * (1. - l) + vec3(.018, .006, -.02) * l;   // cool shadows, warm highlights, like old Kodak/ORWO slides
+    c += vec3(.012, .008, .016) * (1. - l) + mix(vec3(.018, .006, -.02), vec3(.006, .004, .004), cool) * l;   // cool shadows, warm highlights, like old Kodak/ORWO slides
     c = pow(max(c, 0.), vec3(1. / 2.2));
     vec2 w = vUv - .5; c *= 1. - dot(w, w) * .55;
     c += (h21(gl_FragCoord.xy + fract(time) * 91.) - .5) * .022;
@@ -190,6 +213,6 @@ export function renderFrame(scene, camera, o = {}) {
   rayMat.uniforms.t.value = RT.down[1].texture; rayMat.uniforms.amt.value = amt; draw(rayMat, RT.rays);
   const u = finalMat.uniforms;
   u.t.value = RT.main.texture; u.bloom.value = RT.up[0].texture; u.rays.value = RT.rays.texture;
-  u.blur.value = o.blur || 0; u.exposure.value = o.exposure || 1; u.time.value = U.uTime.value % 100; u.bloomAmt.value = o.bloom ?? 0.12; u.aspect.value = innerWidth / innerHeight;
+  u.blur.value = o.blur || 0; u.exposure.value = o.exposure || 1; u.time.value = U.uTime.value % 100; u.bloomAmt.value = o.bloom ?? 0.12; u.cool.value = o.cool || 0; u.aspect.value = innerWidth / innerHeight;
   draw(finalMat, null);
 }
