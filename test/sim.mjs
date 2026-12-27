@@ -14,7 +14,7 @@ for (const hill of sim.HILLS) {
   let t = 0, maxD = 0, vmax = 0, grassT = 0;
   const dt = 1 / 60, sub = 2;
   while (t < 400 && !rs.every(k => k.finished)) {
-    for (const k of rs) sim.aiControl(k, dt, T, rs);
+    for (const k of rs) sim.aiControl(k, dt, T, rs, scen);
     for (let s = 0; s < sub; s++) { for (const k of rs) sim.stepKart(k, dt / sub, T, scen, t); sim.collideKarts(rs); }
     t += dt;
     for (const k of rs) { maxD = Math.max(maxD, Math.abs(k.d)); vmax = Math.max(vmax, k.speed); if (k.grass) grassT += dt; }

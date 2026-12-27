@@ -225,7 +225,8 @@ function stepKart(k, dt, T, scen, raceTime) {
       const dd = Math.sqrt(d2), nx = dx / dd, nz = dz / dd;
       k.x += nx * (rr - dd); k.z += nz * (rr - dd);
       const vn = k.vx * nx + k.vz * nz;
-      if (vn < 0) {
+      if (vn < 0 && vn > -0.25) { k.vx -= vn * nx; k.vz -= vn * nz; } // only leaning on it: slide along
+      else if (vn < 0) {
         k.vx -= 1.35 * vn * nx; k.vz -= 1.35 * vn * nz;
         k.vx *= 0.8; k.vz *= 0.8;
         k.delv += (Math.random() - 0.5) * 8;
@@ -253,8 +254,19 @@ function collideKarts(rs) {
   }
 }
 
+/** How far a kart could roll (up to 2.5 m) if it pointed along th before it touched something; back: rolling backwards. */
+function room(k, th, scen, back) {
+  const hx = Math.sin(th), hz = Math.cos(th), O = outline(k.st.L), nose = back ? -O.back : O.front, sg = back ? -1 : 1; let free = 2.5;
+  const bu = Math.floor(k.x / CELL), bv = Math.floor(k.z / CELL);
+  for (let u = bu - 1; u <= bu + 1; u++) for (let v = bv - 1; v <= bv + 1; v++) for (const o of scen.buckets.get(bucket(u, v)) || []) {
+    const dx = o.x - k.x, dz = o.z - k.z, on = (dx * hx + dz * hz) * sg, off = dx * hz - dz * hx, rr = o.r + O.r + 0.04;
+    if (on > 0 && Math.abs(off) < rr) free = Math.min(free, on - nose - Math.sqrt(rr * rr - off * off));
+  }
+  return free;
+}
+
 // AI: pure pursuit on a wandering lane, braking with its feet before tight bends
-function aiControl(k, dt, T, racers) {
+function aiControl(k, dt, T, racers, scen) {
   const st = k.st, spd = k.speed;
   const fx = Math.sin(k.th), fz = Math.cos(k.th), rx = -fz, rz = fx;
   k.laneT -= dt;
@@ -280,14 +292,18 @@ function aiControl(k, dt, T, racers) {
   for (let m = 0; m < 22; m++) kmax = Math.max(kmax, Math.abs(T.K[Math.min(T.N - 1, k.idx + m)]));
   const safe = Math.sqrt(st.mu * G * 0.8 / kmax) * k.skill;
   k.brake = !k.finished && spd > safe + 0.6;
-  // stranded against a tree or across the path: turn the kart back towards it and scoot with the feet, backing off now and then
+  // stranded against a tree or across the path: back off if the nose is blocked, turn towards the nearest gap that leads to the path, and scoot with the feet
   const freed = spd > 2.2 && !k.grass;
   k.still = k.finished || k.s < T.pre + 16 || (k.still > 1 ? freed : spd > 0.6) ? 0 : k.still + dt;
   if (k.still > 1) {
-    const go = Math.floor(k.still / 5), a = alpha + (go % 2 ? 1 : -1) * Math.min(1.5, go * 0.4); // still here after backing off: round it on one side, then wider on the other
-    k.th -= clamp(Math.atan2(Math.sin(a), Math.cos(a)), -1, 1) * 1.6 * dt; k.brake = false;
-    const back = k.still % 5 > 4;
-    if (spd < 2.4 && (back || Math.cos(a) > 0.54)) pushKart(k, (back ? -3.5 : 3.5) * dt);
+    let turn = alpha, best = 1e9;
+    for (let n = -12; n <= 12; n++) {
+      const a = alpha + n * 0.25, w = Math.atan2(Math.sin(a), Math.cos(a)), cost = Math.abs(n) * 0.25 + Math.abs(w) * 0.4 + (2.5 - Math.max(0, room(k, k.th - w, scen))) * 2;
+      if (cost < best) { best = cost; turn = w; }
+    }
+    const ahead = room(k, k.th, scen), back = ahead < 0.5 && Math.abs(turn) > 0.15 && room(k, k.th, scen, true) > 0.1;
+    k.th -= clamp(turn, -1, 1) * 1.6 * dt; k.brake = false; k.rope = approach(k.rope, 0, dt * 6);
+    if (spd < 2.4 && (back || Math.abs(turn) < 0.6)) pushKart(k, (back ? -4.5 : 3.5) * dt);
   }
   // a friend runs alongside and pushes at the start
   if (k.s < T.pre + 16 && spd < 5.6 * k.skill * st.push) pushKart(k, 4.2 * st.push * dt);
