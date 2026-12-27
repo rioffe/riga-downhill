@@ -1,7 +1,7 @@
 // Trees, bushes, grass and flowers: procedural geometry, painted leaf sprites, wind, translucent light.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { mulberry32, clamp, lerp } from './sim.js';
+import { mulberry32, clamp, lerp, TRUNK, RING, trunkAt } from './sim.js';
 import { tex, canvasTex, tiled } from './assets.js';
 import { U, NOISE } from './render.js';
 
@@ -167,18 +167,18 @@ function cardGeometry(cards, center, rnd) { // c.keep: growth of cards that surv
 }
 
 const SPECIES = {
-  birch: { tall: 11.5, r: .15, n: 34, from: .24, len: h => 2.5 * Math.sin(Math.PI * Math.pow(1 - h, .75)) + .45, up: .75, droop: .85, cell: 0, card: .95, per: 7, sway: .5, bend: .5, uv: [1, .28] },
-  linden: { tall: 10.5, r: .24, n: 36, from: .2, len: h => 3.3 * Math.sin(Math.PI * Math.pow(1 - h, .62)) + .5, up: .6, droop: .3, cell: 1, card: 1.2, per: 8, sway: .32, bend: .35, uv: [2, .5] },
-  pine: { tall: 15, r: .22, n: 26, from: .55, len: h => 2.6 * Math.sqrt(Math.max(0, 1 - h)) + .5, up: .3, droop: -.35, cell: 2, card: 1.05, per: 8, sway: .5, bend: .45, uv: [2, .45], stubs: 9 },
-  spruce: { tall: 14, r: .2, n: 78, from: .07, len: h => 2.7 * Math.pow(1 - h, .85) + .15, up: -.22, droop: .3, cell: 3, card: 1, per: 6, sway: .3, bend: .1, uv: [2, .45] },
+  birch: { ...TRUNK.birch, n: 34, from: .24, len: h => 2.5 * Math.sin(Math.PI * Math.pow(1 - h, .75)) + .45, up: .75, droop: .85, cell: 0, card: .95, per: 7, sway: .5, bend: .5, uv: [1, .28] },
+  linden: { ...TRUNK.linden, n: 36, from: .2, len: h => 3.3 * Math.sin(Math.PI * Math.pow(1 - h, .62)) + .5, up: .6, droop: .3, cell: 1, card: 1.2, per: 8, sway: .32, bend: .35, uv: [2, .5] },
+  pine: { ...TRUNK.pine, n: 26, from: .55, len: h => 2.6 * Math.sqrt(Math.max(0, 1 - h)) + .5, up: .3, droop: -.35, cell: 2, card: 1.05, per: 8, sway: .5, bend: .45, uv: [2, .45], stubs: 9 },
+  spruce: { ...TRUNK.spruce, n: 78, from: .07, len: h => 2.7 * Math.pow(1 - h, .85) + .15, up: -.22, droop: .3, cell: 3, card: 1, per: 6, sway: .3, bend: .1, uv: [2, .45] },
 };
 function growTree(kind, seed) {
   const S = SPECIES[kind], r = mulberry32(seed * 977 + 13), H = S.tall, bendA = r() * 6.28, bark = [], bones = [], near = [], far = [];
   const spine = t => V(Math.sin(bendA) * S.bend * Math.sin(t * 2.6) * t, t * H, Math.cos(bendA + t) * S.bend * Math.sin(t * 2.1) * t);
   const tint = kind === 'birch' ? (p, t) => { const k = p.y < 1 ? lerp(.28, 1, clamp(p.y / 1, 0, 1)) : 1; const q = t > .75 ? .7 : 1; return [k * q, k * q, k * q]; }
     : kind === 'pine' ? p => { const k = clamp((p.y - 3) / 5, 0, 1); return [lerp(1, 2.6, k), lerp(.95, 1.35, k), lerp(.9, .75, k)]; } : () => [.85, .85, .82]; // Scots pine: orange upper trunk
-  const mk = (n, seg) => { const ps = [], rs = []; for (let i = 0; i <= n; i++) { const t = i / n; ps.push(spine(t)); rs.push(S.r * (1.02 - t) * (1 + .9 * Math.exp(-t * 34))); } return tube(ps, rs, seg, S.uv, tint); };
-  bark.push(mk(12, 8)); bones.push(bark[0]);
+  const mk = (n, seg) => { const ps = [], rs = []; for (let i = 0; i <= n; i++) { const t = i / n; ps.push(spine(t)); rs.push(trunkAt(kind, t)); } return tube(ps, rs, seg, S.uv, tint); };
+  bark.push(mk(1 / RING, 8)); bones.push(bark[0]);
   const center = spine((S.from + 1) / 2 + .02), golden = 2.39996;
   const add = (b) => { near.push(b); };
   for (let i = 0; i < S.n; i++) {

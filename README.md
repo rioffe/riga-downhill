@@ -41,6 +41,7 @@ No build step: plain ES modules. Serve the folder with `python3 -m http.server` 
 | `js/assets.js`, `js/fx.js` | Texture loading; dust, sparks, pollen |
 
 - `node test/sim.mjs` races AI karts on every hill headlessly and fails if any kart doesn't finish.
+- `node test/trees.mjs` rolls karts at every tree, lamp and bench and fails if any part of one gets inside.
 - `node test/lang.mjs` checks that no language is missing any words.
 - `index.html?race&auto&sim=600` skips the garage, puts your kart on autopilot and fast-forwards 600 frames. Add `&hill=meza` to choose a hill and `&q=low|medium|high` to fix the graphics quality.
 - `python3 trailer/make_trailer.py` makes the trailer from the game itself. The script, the score and how it works are in [trailer/SCRIPT.md](trailer/SCRIPT.md).

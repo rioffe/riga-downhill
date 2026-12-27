@@ -103,6 +103,13 @@ function buildTrack(hill) {
   return T;
 }
 
+// Trunks, both as drawn (foliage.js) and as hit: height and girth of each kind, and the radius at a fraction t of the height. The lowest ring stands
+// on the foot, the next one RING up, and the trunk is straight between them.
+const TRUNK = { birch: { tall: 11.5, r: 0.15 }, linden: { tall: 10.5, r: 0.24 }, pine: { tall: 15, r: 0.22 }, spruce: { tall: 14, r: 0.2 } }, RING = 1 / 12, SUNK = 0.12, SIZE = 0.95;
+const trunkAt = (kind, t) => TRUNK[kind].r * (1.02 - t) * (1 + 0.9 * Math.exp(-t * 34));
+/** Radius of a tree's trunk where it comes out of the ground; the foot is SUNK below it. */
+const trunkFoot = (kind, sc) => SIZE * sc * lerp(trunkAt(kind, 0), trunkAt(kind, RING), SUNK / (SIZE * sc * TRUNK[kind].tall * RING));
+
 function placeScenery(T, hill) {
   const rnd = mulberry32(hill.seed * 104729 + 7);
   const trees = [], props = [], bushes = [], tmp = { i: 0, s: 0, d: 0, h: 0 };
@@ -121,7 +128,8 @@ function placeScenery(T, hill) {
         const p = place(i, d, (rnd() - 0.5) * STEP * 2);
         if (Math.abs(p.d) < PATH_HALF + 1.1) continue;
         const pine = rnd() < hill.pines;
-        trees.push({ ...p, pine, sc: 0.75 + rnd() * 0.6, rot: rnd() * 6.283, r: pine ? 0.28 : 0.2 });
+        const sc = 0.75 + rnd() * 0.6, kind = pine ? (hash2(p.x, 5) < .3 && Math.abs(p.d) > PATH_HALF + 4.5 ? 'spruce' : 'pine') : hash2(p.x, 6) < .62 ? 'birch' : 'linden';
+        trees.push({ ...p, kind, sc, rot: rnd() * 6.283, r: trunkFoot(kind, sc) });
       }
       if (rnd() < 0.7) {
         const d = side * (PATH_HALF + 2.5 + rnd() * 30);
@@ -131,12 +139,13 @@ function placeScenery(T, hill) {
   }
   for (let s = T.pre + 30; s < T.finishS - 15; s += 26 + rnd() * 22) {
     const i = Math.round(s / STEP), side = rnd() < 0.5 ? -1 : 1;
-    if (rnd() < 0.55) props.push({ type: 'lamp', ...place(i, side * (PATH_HALF + 0.7), 0), r: 0.1, side, th: T.headingAt(i) });
-    else props.push({ type: 'bench', ...place(i, side * (PATH_HALF + 1.4), 0), r: 0.55, side, th: T.headingAt(i) });
+    if (rnd() < 0.55) props.push({ type: 'lamp', ...place(i, side * (PATH_HALF + 0.7), 0), r: 0.17, side, th: T.headingAt(i) });
+    else props.push({ type: 'bench', ...place(i, side * (PATH_HALF + 1.4), 0), r: 0.32, side, th: T.headingAt(i) });
   }
-  const obstacles = [...trees, ...props];
-  const buckets = new Map();
-  for (const o of obstacles) { const b = o.i >> 3; if (!buckets.has(b)) buckets.set(b, []); buckets.get(b).push(o); }
+  // what a kart can hit, all of it round: a bench is three in a row along the path, with the urn beyond its end
+  const obstacles = [...trees, ...props.flatMap(p => p.type === 'bench' ? [[-0.56, p.r], [0, p.r], [0.56, p.r], [1.5, 0.24]].map(([a, r]) => ({ x: p.x + Math.sin(p.th) * a, z: p.z + Math.cos(p.th) * a, r })) : [p])];
+  const buckets = new Map(); // by place, not by distance along the track: where two stretches run close, a kart can meet the other's trees
+  for (const o of obstacles) { const b = bucket(Math.floor(o.x / CELL), Math.floor(o.z / CELL)); if (!buckets.has(b)) buckets.set(b, []); buckets.get(b).push(o); }
   return { trees, props, bushes, obstacles, buckets };
 }
 
@@ -156,6 +165,9 @@ function pushKart(k, dv) {
   k.vx += fx * dv; k.vz += fz * dv;
 }
 
+const CELL = 4, bucket = (u, v) => u * 65536 + v;
+/** A kart's outline from above: all within `r` of a line along its middle, from `back` to `front`. That takes in the wheels, the nose and the tail. */
+const outline = L => ({ r: 0.45, front: L / 2 - 0.12, back: 0.14 - L / 2 });
 const _S = { i: 0, s: 0, d: 0, h: 0 };
 function stepKart(k, dt, T, scen, raceTime) {
   const st = k.st;
@@ -202,24 +214,22 @@ function stepKart(k, dt, T, scen, raceTime) {
     const i = Math.min(T.N - 1, k.idx), vt = k.vx * T.tx[i] + k.vz * T.tz[i];
     if (vt > 0) { k.vx -= T.tx[i] * vt; k.vz -= T.tz[i] * vt; }
   }
-  // trees, lamp posts, benches: two circles along the kart
-  const b0 = k.idx >> 3;
-  for (let b = b0 - 1; b <= b0 + 1; b++) {
-    const list = scen.buckets.get(b); if (!list) continue;
+  // trees, lamp posts, benches
+  const bu = Math.floor(k.x / CELL), bv = Math.floor(k.z / CELL), hx = Math.sin(k.th), hz = Math.cos(k.th), O = outline(st.L);
+  for (let u = bu - 1; u <= bu + 1; u++) for (let v = bv - 1; v <= bv + 1; v++) {
+    const list = scen.buckets.get(bucket(u, v)); if (!list) continue;
     for (const o of list) {
-      for (const off of [0.42, -0.42]) {
-        const cx = k.x + Math.sin(k.th) * off * st.L, cz = k.z + Math.cos(k.th) * off * st.L;
-        const dx = cx - o.x, dz = cz - o.z, rr = o.r + 0.38, d2 = dx * dx + dz * dz;
-        if (d2 >= rr * rr || d2 < 1e-6) continue;
-        const dd = Math.sqrt(d2), nx = dx / dd, nz = dz / dd;
-        k.x += nx * (rr - dd); k.z += nz * (rr - dd);
-        const vn = k.vx * nx + k.vz * nz;
-        if (vn < 0) {
-          k.vx -= 1.35 * vn * nx; k.vz -= 1.35 * vn * nz;
-          k.vx *= 0.8; k.vz *= 0.8;
-          k.delv += (Math.random() - 0.5) * 8;
-          k.hit = Math.max(k.hit, -vn); k.crashes++;
-        }
+      const off = clamp((o.x - k.x) * hx + (o.z - k.z) * hz, O.back, O.front), cx = k.x + hx * off, cz = k.z + hz * off;
+      const dx = cx - o.x, dz = cz - o.z, rr = o.r + O.r, d2 = dx * dx + dz * dz;
+      if (d2 >= rr * rr || d2 < 1e-6) continue;
+      const dd = Math.sqrt(d2), nx = dx / dd, nz = dz / dd;
+      k.x += nx * (rr - dd); k.z += nz * (rr - dd);
+      const vn = k.vx * nx + k.vz * nz;
+      if (vn < 0) {
+        k.vx -= 1.35 * vn * nx; k.vz -= 1.35 * vn * nz;
+        k.vx *= 0.8; k.vz *= 0.8;
+        k.delv += (Math.random() - 0.5) * 8;
+        k.hit = Math.max(k.hit, -vn); k.crashes++;
       }
     }
   }
@@ -274,14 +284,15 @@ function aiControl(k, dt, T, racers) {
   const freed = spd > 2.2 && !k.grass;
   k.still = k.finished || k.s < T.pre + 16 || (k.still > 1 ? freed : spd > 0.6) ? 0 : k.still + dt;
   if (k.still > 1) {
-    k.th -= clamp(alpha, -1, 1) * 1.6 * dt; k.brake = false;
+    const go = Math.floor(k.still / 5), a = alpha + (go % 2 ? 1 : -1) * Math.min(1.5, go * 0.4); // still here after backing off: round it on one side, then wider on the other
+    k.th -= clamp(Math.atan2(Math.sin(a), Math.cos(a)), -1, 1) * 1.6 * dt; k.brake = false;
     const back = k.still % 5 > 4;
-    if (spd < 2.4 && (back || Math.abs(alpha) < 1)) pushKart(k, (back ? -3.5 : 3.5) * dt);
+    if (spd < 2.4 && (back || Math.cos(a) > 0.54)) pushKart(k, (back ? -3.5 : 3.5) * dt);
   }
   // a friend runs alongside and pushes at the start
   if (k.s < T.pre + 16 && spd < 5.6 * k.skill * st.push) pushKart(k, 4.2 * st.push * dt);
 }
 
 export {
-  G, PATH_HALF, WALL, STEP, clamp, lerp, approach, mulberry32, hash2, vnoise, WHEELBASE, BEARINGS, BALLAST, HILLS, kartStats, profile, buildTrack, placeScenery, makeRacer, pushKart, stepKart, collideKarts, aiControl,
+  G, PATH_HALF, WALL, STEP, clamp, lerp, approach, mulberry32, hash2, vnoise, WHEELBASE, BEARINGS, BALLAST, HILLS, kartStats, profile, buildTrack, placeScenery, makeRacer, pushKart, stepKart, collideKarts, aiControl, TRUNK, RING, SUNK, SIZE, trunkAt, outline,
 };

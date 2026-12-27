@@ -1,7 +1,7 @@
 // Builds the park around a track: terrain, path, planting, furniture, spectators, skyline.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { PATH_HALF, STEP, clamp, lerp, hash2, vnoise, mulberry32, profile, buildTrack, placeScenery } from './sim.js';
+import { PATH_HALF, STEP, clamp, lerp, hash2, vnoise, mulberry32, profile, buildTrack, placeScenery, SUNK, SIZE } from './sim.js';
 import { tex, canvasTex, pbr } from './assets.js';
 import { U, NOISE, makeSky, skyEnvironment, SKY_SUN_ANGLE, quality } from './render.js';
 import { PlantField, GrassField, GRASS_TINT } from './foliage.js';
@@ -146,7 +146,7 @@ export function getWorld(hill) {
   const shadeAt = (x, z) => { let q = 1; for (const [a, b, r, s] of shadeGrid.get(Math.floor(x / cell) + ',' + Math.floor(z / cell)) || []) { const d = Math.hypot(x - a, z - b) / r; if (d < 1) q *= 1 - s * (1 - d * d); } return Math.max(q, .3); };
   const tintFor = (kind, a, b) => { const c = new THREE.Color(); if (kind === 'birch') c.setHSL(.2 + a * .05, .3, .62 + b * .16); else if (kind === 'linden') c.setHSL(.24 + a * .06, .3, .55 + b * .16); else c.setHSL(.28 + a * .06, .16, .56 + b * .16); if (a > .965 && kind !== 'pine') c.setHSL(.13, .55, .62); return c.multiplyScalar(1.12); };
   const plant = (kind, x, y, z, sc, rotY) => { const a = hash2(x, z), b = hash2(z, x + 3); plants.push({ kind, variant: Math.floor(a * 97), x, y, z, sc, sy: .92 + b * .2, rot: rotY, tint: tintFor(kind, hash2(x + 1, z), b), lean: (b - .5) * .07 }); if (kind !== 'bush') { addShade(x, z, 3.4 * sc, .3); addShade(x, z, .9 * sc, .55); } else addShade(x, z, 1.3 * sc, .5); };
-  for (const t of scen.trees) { const f = frame(t.i); plant(t.pine ? (hash2(t.x, 5) < .3 && Math.abs(t.d) > PATH_HALF + 4.5 ? 'spruce' : 'pine') : (hash2(t.x, 6) < .62 ? 'birch' : 'linden'), t.x, (Math.abs(t.d) > 33 ? f.h + shape(t.d, f.s) : t.y) + lift(t.i + EXT, t.d) - .12, t.z, t.sc * .95, t.rot); }
+  for (const t of scen.trees) { const f = frame(t.i); plant(t.kind, t.x, (Math.abs(t.d) > 33 ? f.h + shape(t.d, f.s) : t.y) + lift(t.i + EXT, t.d) - SUNK, t.z, t.sc * SIZE, t.rot); }
   for (const b of scen.bushes) { const f = frame(b.i); plant('bush', b.x, (Math.abs(b.d) > 33 ? f.h + shape(b.d, f.s) : b.y) + lift(b.i + EXT, b.d) - .08, b.z, b.sc * .95, b.x); }
   for (let a = 0; a < F.length; a++) for (const s of [0, 1]) {
     const past = a < EXT - 8 || a > N + EXT + 2, f = F[a], sd = s ? 1 : -1;
