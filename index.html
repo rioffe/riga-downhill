@@ -185,7 +185,7 @@ input:focus{outline:none;border-color:var(--ink)}
 
 <script type="module">
 import * as THREE from 'three';
-import { G, STEP, clamp, lerp, approach, HILLS, kartStats, makeRacer, pushKart, stepKart, collideKarts, aiControl } from './js/sim.js';
+import { G, STEP, clamp, lerp, approach, HILLS, kartStats, startGrid, makeRacer, pushKart, stepKart, collideKarts, aiControl } from './js/sim.js';
 import { loadAssets, canvasTex } from './js/assets.js';
 import { canvas, renderer, quality, resize, renderFrame, U } from './js/render.js';
 import { makeKart, makeKid, pushStance, settle, plant, CUTS } from './js/kart.js';
@@ -416,7 +416,7 @@ function beginRace() {
   if (world) clearRacers();
   world = getWorld(hill);
   const T = world.T;
-  const slots = [[T.pre - 3, 1.6], [T.pre - 3, -1.6], [T.pre - 7.5, 1.6], [T.pre - 7.5, -1.6]];
+  const slots = startGrid(T);
   const rivals = cfg.rivals.map(id => ROSTER.find(r => r.id === id)).filter(Boolean);
   rivals.forEach((r, i) => {
     const k = makeRacer(r, T, slots[i][0], slots[i][1], { name: W.crew[r.id][0], nick: W.crew[r.id][1], skill: r.skill, laneTarget: slots[i][1] });
@@ -554,6 +554,20 @@ function kickUp(k, dt, y) {
 }
 // the friend who pushes you off, runs until they can't keep up, then stands and waves
 const FP = { handL: new THREE.Vector3(), handR: new THREE.Vector3(), footL: new THREE.Vector3(), footR: new THREE.Vector3(), toe: new THREE.Vector3(0, 0, 1), kneeUp: 0, kneeFwd: 1, kneeOut: 0.12 };
+/** Somebody else's kart is about to run into this friend: let go and jump out of its way, to the nearer side unless another kart is there. */
+const HOP = 0.45; // seconds a jump takes
+/** Whether kart q will run into somebody at x, z who moves at vx, vz within so many seconds. */
+function inWay(q, x, z, vx, vz, secs) {
+  const hx = Math.sin(q.th), hz = Math.cos(q.th), dx = x - q.x, dz = z - q.z, ahead = dx * hx + dz * hz, close = (q.vx - vx) * hx + (q.vz - vz) * hz;
+  return Math.abs(dz * hx - dx * hz) < 0.95 && ahead > -q.st.L / 2 - 0.3 && close > 0.3 && ahead < q.st.L / 2 + 0.7 + close * secs;
+}
+function dodge(k, f) {
+  const vx = Math.sin(f.th) * f.v, vz = Math.cos(f.th) * f.v, q = racers.find(o => o !== k && inWay(o, f.x, f.z, vx, vz, 0.9)); if (!q) return;
+  const hx = Math.sin(q.th), hz = Math.cos(q.th), side = (f.z - q.z) * hx - (f.x - q.x) * hz, sg = Math.sign(side) || 1;
+  const ways = [1.25 * sg, -1.25 * sg, 2.2 * sg, -2.2 * sg].map(to => ({ x: -hz * (to - side), z: hx * (to - side) })); // beside the kart, near side first
+  const free = h => racers.every(o => { const X = f.x + h.x, Z = f.z + h.z; return !inWay(o, X, Z, vx, vz, 2) && Math.hypot(X + (vx - o.vx) * HOP - o.x, Z + (vz - o.vz) * HOP - o.z) > (o === k || o === q ? 0.9 : 1.3); });
+  f.hop = { t: 0, ...(ways.find(free) || ways[0]) }; f.on = false;
+}
 function runFriend(k, dt) {
   const f = k.friend, g = f.kid.group, T = world.T, fs = Math.sin(k.th), fc = Math.cos(k.th), S = f.stance ||= pushStance(k.model.grab);
   if (f.on) {
@@ -563,16 +577,19 @@ function runFriend(k, dt) {
     f.v = Math.max(0, f.v - dt * 3.2); f.x += Math.sin(f.th) * f.v * dt; f.z += Math.cos(f.th) * f.v * dt;
     if (f.v < 0.5) f.wave = Math.min(1, f.wave + dt * 1.5);
   }
+  if (!f.hop && mode === 'race' && dt > 0) dodge(k, f);
+  let air = 0; // 0 on the ground, 1 at the top of a jump
+  if (f.hop) { const h = f.hop, e = t => t * t * (3 - 2 * t), a = Math.min(1, h.t + dt / HOP), m = e(a) - e(h.t); f.x += h.x * m; f.z += h.z * m; h.t = a; air = Math.sin(a * Math.PI); if (a === 1) f.hop = null; }
   const far = Math.hypot(f.x - camera.position.x, f.z - camera.position.z); g.visible = far < 80; if (!g.visible) return;
   f.ph += dt * (2.2 + f.v * 2.1) * (f.v > 0.3 ? 1 : 0);
   const run = Math.min(1, f.v / 2.5), push = f.on ? 1 : 0, bob = Math.abs(Math.sin(f.ph)) * 0.05 * run, w = f.wave, floor = (x, z) => world.floor(x, z, f.idx), y = floor(f.x, f.z), hipY = push ? S.hipY : 0.79;
-  g.position.set(f.x, y + hipY + bob - 0.03 * run, f.z); g.rotation.y = f.th; const sw = Math.sin(f.ph), cw = Math.cos(f.ph), st = (push ? S.reach : 0.36) * run, idle = push * (1 - run) * S.reach, ground = -hipY + 0.035, high = (push ? S.high : 0.24) * run, foot = push * S.foot;
+  g.position.set(f.x, y + hipY + bob - 0.03 * run + 0.28 * air, f.z); g.rotation.y = f.th; const sw = Math.sin(f.ph), cw = Math.cos(f.ph), st = (push ? S.reach : 0.36) * run, idle = push * (1 - run) * S.reach, ground = -hipY + 0.035, high = (push ? S.high : 0.24) * run, foot = push * S.foot;
   FP.footL.set(0.1, ground + Math.max(0, cw) * high - bob, sw * st + idle + foot); FP.footR.set(-0.1, ground + Math.max(0, -cw) * high - bob, -sw * st - idle + foot);
   const hold = () => [FP.handL, FP.handR].forEach((h, i) => g.worldToLocal(k.model.group.localToWorld(h.copy(k.model.grab.hands[i]))));
   if (push) { g.updateMatrixWorld(true); k.model.group.updateMatrixWorld(true); hold(); } // both hands on the backrest
-  else { const wv = Math.sin(clock * 9 + f.ph) * 0.12; FP.handL.set(0.2, lerp(0.08, -0.13, w), lerp(0.18 - sw * 0.2 * run, 0.05, w)); FP.handR.set(-0.22 + wv * w, lerp(0.08, 0.74, w), lerp(0.18 + sw * 0.2 * run, 0.08, w)); }
+  else { const wv = Math.sin(clock * 9 + f.ph) * 0.12; FP.handL.set(0.2, lerp(0.08, -0.13, w), lerp(0.18 - sw * 0.2 * run, 0.05, w)); FP.handR.set(-0.22 + wv * w, lerp(0.08, 0.74, w), lerp(0.18 + sw * 0.2 * run, 0.08, w)); if (air) { FP.handL.lerp(_look.set(0.42, 0.42, 0.12), air); FP.handR.lerp(_look.set(-0.42, 0.42, 0.12), air); FP.footL.x += 0.1 * air; FP.footR.x -= 0.1 * air; } } // arms and legs fly out
   FP.hips = S.hips * push; FP.pitch = S.pitch * push + 0.2 * run * (1 - push); FP.headPitch = -FP.pitch * 0.75; FP.twist = sw * 0.15 * run * (1 - push);
-  plant(f.kid, FP, floor, [Math.max(0, cw) * high, Math.max(0, -cw) * high], { flat: !push && f.v < 0.05, after: push ? hold : null, rounds: far < 25 ? 3 : 1 });
+  plant(f.kid, FP, floor, [Math.max(0, cw) * high + 0.34 * air, Math.max(0, -cw) * high + 0.34 * air], { flat: !push && f.v < 0.05 && !air, after: push ? hold : null, rounds: far < 25 ? 3 : 1 });
 }
 
 const _look = new THREE.Vector3(), _cp = new THREE.Vector3();

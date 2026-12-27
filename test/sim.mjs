@@ -9,7 +9,7 @@ const builds = [
 let fail = 0;
 for (const hill of sim.HILLS) {
   const T = sim.buildTrack(hill), scen = sim.placeScenery(T, hill);
-  const slots = [[T.pre - 3, 1.6], [T.pre - 3, -1.6], [T.pre - 7.5, 1.6], [T.pre - 7.5, -1.6]];
+  const slots = sim.startGrid(T);
   const rs = builds.map((b, i) => sim.makeRacer(b, T, slots[i][0], slots[i][1], { skill: b.skill, laneTarget: slots[i][1] }));
   let t = 0, maxD = 0, vmax = 0, grassT = 0;
   const dt = 1 / 60, sub = 2;

@@ -149,6 +149,9 @@ function placeScenery(T, hill) {
   return { trees, props, bushes, obstacles, buckets };
 }
 
+/** Where the four karts start: two rows, each kart in a lane of its own so that nobody is behind another's friend. The last is the player's. */
+const startGrid = T => [[T.pre - 3, 1.1], [T.pre - 3, -3.3], [T.pre - 7.5, 3.3], [T.pre - 7.5, -1.1]];
+
 function makeRacer(cfg, T, s, d, extra) {
   const i = Math.round(s / STEP);
   const k = {
@@ -274,7 +277,7 @@ function aiControl(k, dt, T, racers, scen) {
   // prefer the inside of upcoming bends
   const ia = Math.min(T.N - 1, k.idx + 8);
   const inside = clamp(T.K[ia] * 90, -1.8, 1.8);
-  k.lane = approach(k.lane, clamp(k.laneTarget * 0.6 + inside, -3, 3), dt * 1.2);
+  if (k.s > T.pre + 32) k.lane = approach(k.lane, clamp(k.laneTarget * 0.6 + inside, -3, 3), dt * 1.2); // straight on until past the friends who push
   for (const o of racers) {
     if (o === k) continue;
     const ox = o.x - k.x, oz = o.z - k.z, ahead = ox * fx + oz * fz, side = ox * rx + oz * rz;
@@ -310,5 +313,5 @@ function aiControl(k, dt, T, racers, scen) {
 }
 
 export {
-  G, PATH_HALF, WALL, STEP, clamp, lerp, approach, mulberry32, hash2, vnoise, WHEELBASE, BEARINGS, BALLAST, HILLS, kartStats, profile, buildTrack, placeScenery, makeRacer, pushKart, stepKart, collideKarts, aiControl, TRUNK, RING, SUNK, SIZE, trunkAt, outline,
+  G, PATH_HALF, WALL, STEP, clamp, lerp, approach, mulberry32, hash2, vnoise, WHEELBASE, BEARINGS, BALLAST, HILLS, kartStats, profile, buildTrack, placeScenery, startGrid, makeRacer, pushKart, stepKart, collideKarts, aiControl, TRUNK, RING, SUNK, SIZE, trunkAt, outline,
 };
