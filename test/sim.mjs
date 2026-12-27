@@ -1,8 +1,5 @@
-// Headless check: extracts the SIM section of index.html and races AI karts on every hill.
-import { readFileSync } from 'node:fs';
-const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
-const src = html.split('// ==SIM-BEGIN==')[1].replace(/^.*\n/, '').split('// ==SIM-END==')[0];
-const sim = new Function(src + '\nreturn {HILLS,buildTrack,placeScenery,makeRacer,stepKart,collideKarts,aiControl,kartStats,STEP,PATH_HALF};')();
+// Headless check: races AI karts on every hill.
+import * as sim from '../js/sim.js';
 const builds = [
   { wb: 'short', br: 'small', bl: 'light', skill: 0.95 },
   { wb: 'medium', br: 'medium', bl: 'sandbag', skill: 0.93 },
