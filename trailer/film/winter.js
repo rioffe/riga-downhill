@@ -1,5 +1,5 @@
 // The winter film, shot by shot, as in ../WINTER.md: four girls, four sleds, and New Year's Eve. Built like shots.js.
-import { THREE, U, V, clamp, lerp, ease, ramp, mulberry32, vnoise, FRIENDS, hill, kart, drive, on, lookAt, kid, stride, shoot, fx, trails, pushOff } from './stage.js';
+import { THREE, U, V, clamp, lerp, ease, ramp, mulberry32, vnoise, FRIENDS, hill, kart, drive, on, lookAt, kid, stride, shoot, fx, trails, pushOff, leap, LEAP } from './stage.js';
 import { add, undo, start } from './run.js';
 import { drawWinterCards } from './cards-winter.js';
 
@@ -54,12 +54,16 @@ function sparkler(S, f, side, lit = true) {
     if (dt > 1e-3) { fx.emit(e.x, e.y, e.z, 0, 0, 0, { life: .05, s0: .16, s1: .12, col: [6, 4.6, 2.6], a: 1, g: 0, drag: 0, spark: 1 }); for (let i = 0; i < 9; i++) { const a = R() * 6.283, y = R() * 2 - 1, w = Math.sqrt(1 - y * y), v = 1 + R() * 1.7; fx.emit(e.x, e.y, e.z, Math.cos(a) * w * v, y * v + .3, Math.sin(a) * w * v, { life: .1 + R() * .24, s0: .017, s1: .006, col: [5, 3.4, 1.5], a: 1, g: 3, drag: 3, spark: 1 }); } }
   };
 }
-/** The four, hand in hand, skipping round the tree. */
+/** Two mittens that hold each other at p; way: from the one to the other. Each stops a little short of the middle. */
+const clasp = (p, way) => { const d = way.clone().normalize().multiplyScalar(.032); return [p.clone().sub(d), p.clone().add(d)]; };
+/** The four, hand in hand, skipping round the tree: half turned to it, with the right hand to the one in front and the left to the one behind. */
 function ring(H, t, girls, R, from, v) {
-  const c = H.W.tree.position; girls.forEach((f, i) => {
-    const a = from + (v * t + i * .98) / R, x = c.x + Math.sin(a) * R, z = c.z + Math.cos(a) * R, hop = Math.abs(Math.sin(Math.PI * (t / .4 + .5 * (i % 2)))) * .05, last = i === 0, first = i === girls.length - 1;
-    stride(f, t, { x, y: H.floor(x, z, H.T.finishS + 9) + hop, z, yaw: a + Math.PI / 2, v, step: .4, t0: (i % 2) * .4, hop, tilt: .05, look: .55 + .3 * Math.sin(t * 1.9 + i * 2), nod: -.06,
-      handR: first ? f.free?.(t) || V(-.34, .42 + .1 * Math.sin(t * 5), .2) : V(-.2, .02 + .06 * Math.sin(t * 7.85), .44), handL: last ? V(.42, .3 + .1 * Math.sin(t * 5), .1) : V(.2, .02 + .06 * Math.sin(t * 7.85), -.36), twist: 0 });
+  const c = H.W.tree.position, at = girls.map((f, i) => { const a = from + (v * t + i * .84) / R, x = c.x + Math.sin(a) * R, z = c.z + Math.cos(a) * R; return { a, x, z, y: H.floor(x, z, H.T.finishS + 9), hop: Math.abs(Math.sin(Math.PI * (t / .4 + .5 * (i % 2)))) * .05 }; });
+  const hands = at.slice(1).map((q, i) => { const p = at[i], way = V(q.x - p.x, 0, q.z - p.z), n = way.clone().normalize(); return clasp(V((p.x + q.x) / 2, (p.y + q.y + p.hop + q.hop) / 2 + .94 + .035 * Math.sin(t * 7.85), (p.z + q.z) / 2).addScaledVector(n, .04 * Math.sin(t * 7.85 + i)), way); });
+  girls.forEach((f, i) => {
+    const { a, x, y, z, hop } = at[i], first = i === girls.length - 1;
+    stride(f, t, { x, y: y + hop, z, yaw: a + Math.PI / 2 + .3, v, step: .4, t0: (i % 2) * .4, hop, tilt: .05, look: .3 + .3 * Math.sin(t * 1.9 + i * 2), nod: -.06, twist: .4,
+      ...(first ? { handR: f.free?.(t) || V(-.34, .42 + .1 * Math.sin(t * 5), .2) } : { joinR: hands[i][0] }), ...(i ? { joinL: hands[i - 1][1] } : { handL: V(.42, .3 + .1 * Math.sin(t * 5), .1) }) });
   });
 }
 const DANCE = -1.75; // from which side the tree is seen best, with no birch before it
@@ -121,8 +125,8 @@ export const SHOTS = [
     return (t, dt) => { for (const k of ks) drive(H, k, t, dt); fx.update(dt); const s = 418 + 13.4 * t; shoot(H.at(s + 1.2 * Math.sin(t * .6), -7.2, 1.25), H.at(s, 0, .75), 35, { shake: .4, t, tall: { fov: 50 } }); return { scene: S, focus: H.at(s), post: RACE }; };
   } },
   { id: 'w13-crowd', a: 33.6, b: 36.8, set() {
-    const H = bast(), mid = H.T.pre + H.W.hill.length * .5 + 7, ks = [[you, 0, -.9], [ilze, -1.6, .8], [liga, -5, -1.4], [inga, -6.6, 1.2]].map(([l, e, d], i) => { const k = kart(l); k.ride = steady(mid - 26 + e, 11.8, sway(d, i, .2)); return k; }), fans = [0, 1, 2, 3].map(i => { const f = kid(PUSH[i], 'fan'); f.p = H.at(mid - 1.6 + i * 1.05 + (i > 1 ? 1.4 : 0), 5.5 + .3 * (i % 2)); f.y = H.yaw(mid) - Math.PI / 2 - .5; return f; }), S = cast(H, ...ks, ...fans);
-    return (t, dt) => { for (const k of ks) drive(H, k, t, dt); fans.forEach((f, i) => { const w = Math.abs(Math.sin(t * 7.85 / 2 + i)); stride(f, t, { x: f.p.x, y: H.floor(f.p.x, f.p.z, mid) + .1 * w, z: f.p.z, yaw: f.y, hop: .1 * w, handL: V(.3, .5 + .12 * w, .12), handR: V(-.3, .5 + .12 * Math.abs(Math.sin(t * 7.85 / 2 + i + .4)), .12), nod: -.1 }); }); fx.update(dt);
+    const H = bast(), mid = H.T.pre + H.W.hill.length * .5 + 7, ks = [[you, 0, -.9], [ilze, -1.6, .8], [liga, -5, -1.4], [inga, -6.6, 1.2]].map(([l, e, d], i) => { const k = kart(l); k.ride = steady(mid - 26 + e, 11.8, sway(d, i, .2)); return k; }), fans = [0, 1, 2, 3].map(i => { const f = kid(PUSH[i], 'fan'); f.p = H.at(mid + [-2.5, -1.4, 1.3, 2.4][i], [5.5, 5.3, 5.3, 5.6][i]); f.y = H.yaw(mid) - Math.PI / 2 - .5; return f; }), S = cast(H, ...ks, ...fans);
+    return (t, dt) => { for (const k of ks) drive(H, k, t, dt); fans.forEach((f, i) => { const J = leap((t + 3.2 + i * .53) % 1.6), w = J.swing; stride(f, t, { x: f.p.x, y: H.floor(f.p.x, f.p.z, mid), z: f.p.z, yaw: f.y, jump: J, lean: .4 * J.bend, hips: .3 * J.bend, handL: V(.3, .48 + .16 * w, .12), handR: V(-.3, .48 + .16 * w, .14), nod: -.1 }); }); fx.update(dt);
       shoot(H.at(mid + 6.5, -1.9, .85), H.at(mid - 4 + 2.2 * t, 2.1, .95), 50, { shake: .5, t, tall: { fov: 66 } }); return { scene: S, focus: H.at(mid), post: RACE }; };
   } },
   { id: 'w14-level', a: 36.8, b: 38.4, set() {
@@ -141,7 +145,7 @@ export const SHOTS = [
   } },
   { id: 'w17-dance', a: 46.4, b: 49.6, set() {
     const H = eve(), S = cast(H), fs = [liga, inga, ilze, you].map(l => { const f = kid(l); add(S, f); return f; }), c = H.W.tree.position, y0 = H.yaw(fin(H)) + Math.PI - DANCE, z = sparkler(S, fs[3], 'Right');
-    return (t, dt) => { ring(H, t, fs, 3.0, y0 - 1.5, 1.55); fx.update(dt); z(t, dt, V(0, 1, 0)); const a = y0 - .05 + .12 * t, p = V(c.x + Math.sin(a) * 6.9, 0, c.z + Math.cos(a) * 6.9); p.y = H.floor(p.x, p.z, fin(H) + 9) + 1.0; shoot(p, V(c.x, c.y + 1.45, c.z), 47, { shake: .3, t, tall: { fov: 66 } }); return { scene: S, focus: c, post: EVE }; };
+    return (t, dt) => { ring(H, t, fs, 2.25, y0 - 1.5, 1.55); fx.update(dt); z(t, dt, V(0, 1, 0)); const a = y0 - .05 + .12 * t, p = V(c.x + Math.sin(a) * 6.9, 0, c.z + Math.cos(a) * 6.9); p.y = H.floor(p.x, p.z, fin(H) + 9) + 1.0; shoot(p, V(c.x, c.y + 1.45, c.z), 47, { shake: .3, t, tall: { fov: 66 } }); return { scene: S, focus: c, post: EVE }; };
   } },
   { id: 'w18-sparks', a: 49.6, b: 51.2, set() { // two faces and two sparklers
     const H = eve(), S = cast(H), e = fin(H) + 4, fs = [[you, -4.6, -.16], [inga, -5.25, .14]].map(([l, d, y]) => { const f = kid(l); add(S, f); return Object.assign(f, { p: H.at(e, d), y: H.yaw(e) + Math.PI + y }); }), z = [sparkler(S, fs[0], 'Left'), sparkler(S, fs[1], 'Right')];
@@ -150,8 +154,11 @@ export const SHOTS = [
   { id: 'w19-midnight', a: 51.2, b: 60, set() { // midnight: from behind the four of them, the sky over the Old Town
     const H = eve(), e = fin(H), S = cast(H), s = e + 8.5; H.cityAt(H.yaw(s) + .02, 60);
     const sky = show(H, S, s, [[51.2, -4, 36, 24, 1], [52, 15, 44, 20, 0], [52.8, -20, 40, 20, 2], [53.4, 4, 48, 26, 4], [54.4, -14, 36, 22, 3], [55.2, 17, 40, 21, 1], [56, 0, 33, 26, 0], [56.8, -20, 42, 20, 4], [57.2, 16, 36, 23, 2], [57.6, -4, 40, 30, 1], [58, 20, 46, 18, 5], [58.4, -16, 34, 20, 0]]);
-    const fs = [[ilze, 1.95], [inga, .75], [liga, -.45], [you, -1.65]].map(([l, d], i) => { const f = kid(l); add(S, f); return Object.assign(f, { p: H.at(s, d), i }); }), z = [sparkler(S, fs[0], 'Left'), sparkler(S, fs[3], 'Right')];
-    return (t, dt) => { const T = 51.2 + t; for (const f of fs) { const j = Math.max(0, Math.sin((t * 3.927 + f.i * .7))) * Math.max(0, 1 - ramp(t, 4.6, 5.6)), up = ramp(t, .1, .5), w = Math.sin(t * 3.93 + f.i); stride(f, t, { x: f.p.x, y: H.floor(f.p.x, f.p.z, s) + .13 * j, z: f.p.z, yaw: H.yaw(s) + (f.i - 1.5) * .06, hop: .13 * j, nod: -.24, look: .25 * Math.sin(t * .8 + f.i * 2), tilt: .05 * w, handL: V(lerp(.21, f.i ? .5 : .38, up), lerp(-.13, f.i ? .24 : .55 + .05 * w, up), .1), handR: V(lerp(-.21, f.i < 3 ? -.5 : -.38, up), lerp(-.13, f.i < 3 ? .24 : .55 + .05 * w, up), .1) }); }
+    const fs = [[ilze, 1.65], [inga, .65], [liga, -.35], [you, -1.35]].map(([l, d], i) => { const f = kid(l); add(S, f); return Object.assign(f, { p: H.at(s, d), i }); }), z = [sparkler(S, fs[0], 'Left'), sparkler(S, fs[3], 'Right')];
+    return (t, dt) => { const T = 51.2 + t, yaw = H.yaw(s), js = fs.map(f => { const u = t + .4 - f.i * .05, n = Math.floor(u / 1.6); return leap(n >= 0 && n < 4 ? u - n * 1.6 : 0); }), base = fs.map((f, i) => H.floor(f.p.x, f.p.z, s) + .79 + js[i].h);
+      const arm = J => .24 + (J.swing > 0 ? .3 : .12) * J.swing, hands = fs.slice(1).map((f, i) => { const p = fs[i].p; return clasp(V((p.x + f.p.x) / 2, (base[i] + base[i + 1] + arm(js[i]) + arm(js[i + 1])) / 2, (p.z + f.p.z) / 2), V(f.p.x - p.x, 0, f.p.z - p.z)); }); // each holds the next one's hand, and they swing them up as they jump
+      for (const f of fs) { const J = js[f.i], w = Math.sin(t * 3.93 + f.i), wave = y => y + .05 * w + .12 * J.swing; stride(f, t, { x: f.p.x, y: H.floor(f.p.x, f.p.z, s), z: f.p.z, yaw, jump: J, lean: .42 * J.bend, hips: .3 * J.bend, nod: -.24, look: .25 * Math.sin(t * .8 + f.i * 2), tilt: .03 * w,
+        ...(f.i ? { joinL: hands[f.i - 1][1] } : { handL: V(.38, wave(.5), .1) }), ...(f.i < 3 ? { joinR: hands[f.i][0] } : { handR: V(-.38, wave(.5), .1) }) }); }
       fx.update(dt); z[0](t, dt, V(.1, 1, 0)); z[1](t + 5, dt, V(-.1, 1, 0)); sky(T); const u = ease(t / 8); shoot(H.at(s - 6.6 - .7 * u, -.4, 1.0 + .3 * u), H.at(s + 10, -.35, 4.3 + .1 * u), 54, { shake: .15, t, tall: { fov: 74 } }); return { scene: S, focus: H.at(s), post: EVE }; };
   } },
 ];

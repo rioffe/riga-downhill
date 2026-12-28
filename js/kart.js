@@ -318,6 +318,7 @@ export function shoes(kid, P, floor) {
 export function plant(kid, P, floor, up = [0, 0], { flat = false, after, rounds = 3 } = {}) {
   const g = kid.group, y = g.rotation.y, dx = Math.sin(y) * .15, dz = Math.cos(y) * .15, x = g.position.x, z = g.position.z, sc = g.scale.y;
   P.toe.set(0, (floor(x + dx, z + dz) - floor(x - dx, z - dz)) / .3, 1).normalize(); P.sole = flat ? (P.flat ||= V()).set(0, -P.toe.z, P.toe.y) : null; if (flat) { P.footL.y += .08; P.footR.y += .08; }
+  if (flat && P.point) { const c = Math.cos(P.point), s = Math.sin(P.point), { y: ty, z: tz } = P.toe; P.toe.set(0, ty * c - tz * s, tz * c + ty * s); P.sole.set(0, -P.toe.z, P.toe.y); } // up on the toes
   const pose = () => { kid.pose(P); g.updateMatrixWorld(true); }; pose(); let c;
   for (let i = 0; i < rounds; i++) { c = shoes(kid, P, floor); P.footL.y += (up[0] - c[0]) / sc; P.footR.y += (up[1] - c[1]) / sc; pose(); }
   c = shoes(kid, P, floor); const off = Math.min(c[0] - up[0], c[1] - up[1]); if (Math.abs(off) < .001) return [c[0] - up[0], c[1] - up[1], 0];

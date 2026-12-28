@@ -134,6 +134,7 @@ export function pushOff(H, k, f, t, o) {
 export function kid(look, tag = '') { const key = JSON.stringify(look) + tag; if (!kids.has(key)) { seed(look.seed || 5); kids.set(key, makeKid({ ...look, stands: true })); } const k = kids.get(key); k.group.visible = true; return { m: k, look }; }
 /**
  * One moment of standing, walking or running. o: {x, y, z, yaw, v, step (seconds a step takes), t0 (when the left foot lands), push, lean, look, handL, handR}
+ * joinL, joinR: a point in the world that hand is at, as when somebody else holds it; jump: a moment of leap().
  * The foot on the ground moves back exactly as fast as the kid goes forward, as far as the leg allows.
  */
 const FP = { handL: V(), handR: V(), footL: V(), footR: V(), toe: V(0, 0, 1), kneeUp: 0, kneeFwd: 1, kneeOut: .12 };
@@ -142,18 +143,36 @@ let here = null; /** The hill the kids walk on. */ export const walkOn = H => { 
 export function stride(k, t, o) {
   const v = o.v || 0, step = o.step || .5, ph = Math.PI * ((t - (o.t0 || 0)) / step + .5), go = Math.min(1, v / .8), run = clamp((v - 1.2) / 1.6, 0, 1), push = o.push || 0, P = o.stance, reach = lerp(Math.min(.46, v * step / 2), Math.min(P?.reach ?? 0, v * step / 2), push);
   const sw = Math.sin(ph), cw = Math.cos(ph), bob = (run ? Math.abs(sw) * .05 * run : -Math.abs(sw) * .018 * go), hipY = lerp(.79 - .012 * go, P?.hipY ?? 0, push), idle = push * (1 - go) * (P?.reach ?? 0), foot = push * (P?.foot ?? 0), ground = -hipY + .035, high = lerp(.07 + .17 * run, P?.high ?? 0, push);
-  k.m.group.position.set(o.x, o.y + hipY + bob, o.z); k.m.group.rotation.set(0, o.yaw, 0);
+  const J = o.jump, back = J?.back || 0; k.m.group.position.set(o.x - Math.sin(o.yaw) * back, o.y + hipY + bob + (J?.h || 0), o.z - Math.cos(o.yaw) * back); k.m.group.rotation.set(0, o.yaw, 0); FP.point = J?.point || 0;
   FP.footL.set(.1, ground + Math.max(0, cw) * high * go - bob, sw * reach + idle + foot); FP.footR.set(-.1, ground + Math.max(0, -cw) * high * go - bob, -sw * reach - idle + foot);
+  if (J) for (const f of [FP.footL, FP.footR]) { f.y += J.feet - J.h; f.z += back - .13 * J.kick; f.x *= 1 + .5 * J.bend; }
+  FP.kneeOut = .12 + (J ? .36 * J.bend : 0);
   const arm = .12 * go + .1 * run; // arms swing against the legs
   FP.handL.set(.21, -.13 + .2 * run, .07 + .12 * run - sw * arm); FP.handR.set(-.21, -.13 + .2 * run, .07 + .12 * run + sw * arm);
-  const free = push ? [FP.handL.clone(), FP.handR.clone()] : 0, hold = () => { if (push) [FP.handL, FP.handR].forEach((h, i) => h.copy(free[i]).lerp(k.m.group.worldToLocal(o.hands[i].clone()), push)); }; k.m.group.updateMatrixWorld(true); hold(); // both hands on the backrest
-  FP.hips = (P?.hips ?? 0) * push; FP.pitch = o.lean ?? ((P?.pitch ?? 0) * push + (.05 * go + .15 * run) * (1 - push)); FP.headPitch = -FP.pitch * .75 + (o.nod || 0); FP.twist = sw * .12 * go * (1 - push) + (o.twist || 0); FP.look = o.look || 0; FP.lean = o.tilt || 0;
-  if (o.handL) FP.handL.copy(o.handL); if (o.handR) FP.handR.copy(o.handR);
+  const free = push ? [FP.handL.clone(), FP.handR.clone()] : 0, hold = () => { if (push) [FP.handL, FP.handR].forEach((h, i) => h.copy(free[i]).lerp(k.m.group.worldToLocal(o.hands[i].clone()), push)); if (o.joinL) k.m.group.worldToLocal(FP.handL.copy(o.joinL)); if (o.joinR) k.m.group.worldToLocal(FP.handR.copy(o.joinR)); }; k.m.group.updateMatrixWorld(true); hold(); // both hands on the backrest
+  FP.hips = (P?.hips ?? 0) * push + (o.hips || 0); FP.pitch = o.lean ?? ((P?.pitch ?? 0) * push + (.05 * go + .15 * run) * (1 - push)); FP.headPitch = -FP.pitch * .75 + (o.nod || 0); FP.twist = sw * .12 * go * (1 - push) + (o.twist || 0); FP.look = o.look || 0; FP.lean = o.tilt || 0;
+  if (o.handL) FP.handL.copy(o.handL); if (o.handR) FP.handR.copy(o.handR); if (o.joinL || o.joinR) hold();
   const G = k.m.group, H = here; if (!H || o.free) { FP.sole = null; FP.toe.set(0, 0, 1); k.m.pose(FP); G.updateMatrixWorld(true); return; }
   // the shoes lie along the slope, and each comes down until its sole is on the ground, or as high above it as the step has it
   if (k.near?.H !== H || Math.hypot(k.near.x - o.x, k.near.z - o.z) > 4) { let b = 1e9, n = 0; for (let i = 0; i < H.T.N; i++) { const e = Math.hypot(H.T.px[i] - o.x, H.T.pz[i] - o.z); if (e < b) { b = e; n = i; } } k.near = { H, x: o.x, z: o.z, s: n * STEP }; }
-  const s = k.near.s, hop = o.hop || 0;
-  gaps.push(['shoe', ...plant(k.m, FP, (x, z) => H.floor(x, z, s), [Math.max(0, cw) * high * go + hop, Math.max(0, -cw) * high * go + hop], { flat: !go && !push, after: push ? hold : null })]); if (gaps.length > 400) gaps.length = 0;
+  const s = k.near.s, hop = (o.hop || 0) + (J?.feet || 0);
+  gaps.push(['shoe', ...plant(k.m, FP, (x, z) => H.floor(x, z, s), [Math.max(0, cw) * high * go + hop, Math.max(0, -cw) * high * go + hop], { flat: !go && !push, after: push || o.joinL || o.joinR ? hold : null })]); if (gaps.length > 400) gaps.length = 0;
+}
+/**
+ * A jump on the spot, u seconds after it began: down into the knees, a push that goes out through the toes, a flight as gravity has it, and the knees again
+ * to take the landing. h: how much higher the hips are than standing; feet: how far the soles are off the ground; point: how far the toes point down;
+ * back: how far the seat goes back; bend: 0 to 1, how deep in the knees; kick: 0 to 1, the heels drawn up behind in the air; swing: -1 to 1, the arms, down and up. LEAP: how long it all takes.
+ */
+const DOWN = .32, DEEP = .3, TIP = .06, SPEED = 2, PUSH = 2 * (DEEP + TIP) / SPEED, AIR = 2 * SPEED / 9.81, SOFT = .19, LAND = 2 * (SOFT + TIP) / SPEED, RISE = .26;
+export const LEAP = DOWN + PUSH + AIR + LAND + RISE;
+export function leap(u) {
+  const J = { h: 0, feet: 0, point: 0, back: 0, bend: 0, swing: 0, kick: 0 }, tip = .62; if (u <= 0 || u >= LEAP) return J;
+  if (u < DOWN) { const q = ease(u / DOWN); J.h = -DEEP * q; J.swing = -q; }
+  else if ((u -= DOWN) < PUSH) { const q = u / PUSH; J.h = -DEEP + (DEEP + TIP) * q * q; J.point = tip * ramp(q, .55, 1); J.swing = lerp(-1, 1, ease(q)); }
+  else if ((u -= PUSH) < AIR) { const q = u / AIR, up = SPEED * u - 4.905 * u * u; J.h = TIP + up; J.kick = Math.sin(Math.PI * q) ** 2; J.feet = up + .09 * J.kick; J.point = lerp(tip, .4, ease(q)); J.swing = 1; }
+  else if ((u -= AIR) < LAND) { const q = u / LAND; J.h = TIP - (SOFT + TIP) * (1 - (1 - q) ** 2); J.point = .4 * (1 - ramp(q, 0, .45)); J.swing = lerp(1, .1, ease(q)); }
+  else { const q = ease((u - LAND) / RISE); J.h = -SOFT * (1 - q); J.swing = .1 * (1 - q); }
+  J.bend = Math.max(0, -J.h) / DEEP; J.back = .1 * J.bend; return J;
 }
 /** The ropes of a kart with nobody on it: up over the edge of the deck and down onto the boards. */
 export function restRopes(k) {
