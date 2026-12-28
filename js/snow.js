@@ -5,6 +5,7 @@ import { mulberry32, lerp } from './sim.js';
 import { tex, canvasTex } from './assets.js';
 import { U, NOISE } from './render.js';
 import { materials, mesh } from './kart.js';
+import { snowScarf } from './winter.js';
 
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 /** Snow: rough and white, blue where the sun doesn't reach, with crystals that flash as you pass. */
@@ -58,7 +59,9 @@ export function snowman(scene, at, k = 0) {
   mesh(new THREE.ConeGeometry(.026, .2, 12).rotateX(Math.PI / 2), new THREE.MeshStandardMaterial({ color: '#e2701c', roughness: .7 }), 0, 1.265, .28, g);
   const tin = new THREE.MeshStandardMaterial({ color: ['#8a97a3', '#a33b2e', '#3c6f92'][k % 3], metalness: .55, roughness: .45, side: THREE.DoubleSide }), hat = mesh(new THREE.CylinderGeometry(.105, .15, .22, 24, 1, true), tin, .02, 1.52, -.02, g); hat.rotation.set(-.12, 0, -.13); mesh(new THREE.CircleGeometry(.105, 24).rotateX(-Math.PI / 2), tin, 0, .11, 0, hat); // a bucket
   mesh(pillow(.2, .05, .2), m, 0, .11, 0, hat);
-  const scarf = new THREE.MeshStandardMaterial({ roughness: 1, normalMap: tex.hessian_230.nor, map: canvasTex(256, 32, (c, w, h) => { for (let i = 0; i < 16; i++) { c.fillStyle = i % 2 ? '#ece6d8' : ['#c8102e', '#1f4fbf', '#2c7a4b'][k % 3]; c.fillRect(i * 16, 0, 16, h); } }) }); mesh(new THREE.TorusGeometry(.185, .042, 12, 40).rotateX(Math.PI / 2).scale(1, 1.1, 1), scarf, 0, 1.09, 0, g); const tail = mesh(new THREE.BoxGeometry(.075, .34, .022), scarf, .1, .92, .255, g); tail.rotation.set(-.1, .3, .12);
+  const hug = new THREE.Group(); hug.rotation.y = .5; g.add(hug); g.updateMatrixWorld(true); // (turned a little, so that the end hangs beside the buttons)
+  const bulge = (r, y0, y) => Math.sqrt(Math.max(0, r * r - ((y - y0) / .94) ** 2)) * 1.03, round = (_, y) => Math.max(bulge(.4, .32, y), bulge(.29, .86, y), y > 1.1 ? bulge(.2, 1.26, y) : 0);
+  snowScarf({ group: hug, neck: 1.1, round, over: .19, up: .045, a: ['#c8102e', '#1f4fbf', '#2c7a4b'][k % 3], b: '#ece6d8' });
   for (const s of [-1, 1]) { const t = [V(s * .24, .92, 0), V(s * .42, 1.02, .04), V(s * .62, 1.2 + .06 * s, .06)]; mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(t), 10, .011, 7), M.beam, 0, 0, 0, g); for (const [a, b] of [[-.06, .09], [.07, .08], [.1, -.01]]) mesh(new THREE.TubeGeometry(new THREE.LineCurve3(t[2], t[2].clone().add(V(s * (.05 + Math.abs(a) * .3), b, a))), 2, .006, 5), M.beam, 0, 0, 0, g); }
   return g;
 }

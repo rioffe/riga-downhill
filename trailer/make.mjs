@@ -5,7 +5,7 @@
 //   node trailer/make.mjs cards            the words, as a film with a see-through background -> work/cards-<lang>.mov
 //   node trailer/make.mjs film             clips + cards + sound -> work/riga-downhill-trailer-<lang>.mp4
 //   node trailer/make.mjs serve            only serves it, for looking at one frame: film/index.html?t=43.5
-//   --film winter (the other film, WINTER.md; its files go to work/winter/)
+//   --film winter|bike|ski (the other films, WINTER.md, BIKE.md and SKI.md; their files go to work/winter/ and so on)
 //   --at 5 (stills: this many frames of a shot)
 //   --size 1920x1080 (any shape from 1080x1920 to 2580x1080, any size up to 5160x2160)   --out FILE   --crf 20   --preset medium   --silent yes (film)
 //   --codec h264|hevc (film)   --lang en|lv|ru   --fps 60   --jobs 3 (Chromes at once)   --scale 1.75 (drawn this much larger, then scaled down)
@@ -19,7 +19,7 @@ import { fileURLToPath, pathToFileURL } from 'url';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url)), ROOT = path.dirname(HERE);
 const args = process.argv.slice(2), opt = (n, d) => { const i = args.indexOf('--' + n); if (i < 0) return d; const v = args[i + 1]; args.splice(i, 2); return v; };
-const FILM = opt('film', 'summer'), SNOW = FILM === 'winter', LONG = SNOW ? 60 : 92, WORK = path.join(HERE, 'work', ...(SNOW ? ['winter'] : [])), NAME = SNOW ? 'riga-downhill-winter-trailer' : 'riga-downhill-trailer';
+const FILM = opt('film', 'summer'), FIRST = FILM === 'summer', LONG = { summer: 92, winter: 60, bike: 90, ski: 91.2 }[FILM], WORK = path.join(HERE, 'work', FIRST ? '' : FILM), NAME = `riga-downhill-${FIRST ? '' : FILM + '-'}trailer`;
 const LANG = opt('lang', 'en'), FPS = +opt('fps', 60), JOBS = +opt('jobs', 3), [WIDE, TALL] = opt('size', '1920x1080').split('x').map(Number), SCALE = +opt('scale', 1.75), SILENT = !!opt('silent', ''), OUT = opt('out', ''), CODEC = opt('codec', 'h264'), CRF = opt('crf', '20'), PRESET = opt('preset', 'medium'), AT = +opt('at', 3), [cmd = 'help', ...ids] = args;
 const SHAPE = WIDE / TALL, UP = SHAPE < 1.2, W = UP ? 1080 : Math.round(1080 * SHAPE), H = UP ? Math.round(1080 / SHAPE) : 1080; // the page: 1080 the short way
 const DRAW = Math.min(SCALE * WIDE / W, Math.sqrt(26e6 / (W * H))); // no more than Chrome will draw: past 7680x4320 it crops
@@ -31,6 +31,9 @@ const HOOKS = [
   ['js/kart.js', 'wl.copy(g).add(kp);', "wl.copy(o.hold?.[s > 0 ? 'L' : 'R'] || g).add(kp);"],                          // ...and where the ropes are held
   ['js/kart.js', 'return { group, grab, wheels, update, dispose() { kid.dispose();', 'return { group, grab, wheels, kid, front, ropes, ends, flagPivot, update, dispose() { kid.dispose();'],
   ['js/sled.js', 'kid.pose(P);', 'o.act?.(P); kid.pose(P);'],
+  ['js/bike.js', 'kid.pose(POSE);\n    if (sits) for', 'o.act?.(POSE); kid.pose(POSE);\n    if (sits) for'],                    // the same on a bicycle, where a hand may let go of the bars
+  ['js/bike.js', '[1, POSE.gripR]]) {', '[1, POSE.gripR]]) { if (o.free?.[i]) continue;'],
+  ['js/ski.js', 'kid.pose(POSE); [POSE', 'o.act?.(POSE); kid.pose(POSE); [POSE'],
   ['js/garage.js', 'scene, turntable,\n', 'scene, turntable, cans: [canA, canB, floorA, floorB],\n'],
 ];
 const TYPES = { html: 'text/html', js: 'text/javascript', mjs: 'text/javascript', json: 'application/json', jpg: 'image/jpeg', png: 'image/png', hdr: 'application/octet-stream', glb: 'model/gltf-binary' };
@@ -62,7 +65,7 @@ const grab = (page, f) => page.evaluate(f => { for (let k = 0; ; k++) { film.fra
 
 async function shots(mode) {
   const P = await puppeteer(), srv = await serve(), port = srv.address().port, out = path.join(WORK, mode === 'stills' ? 'stills' + KIND : path.basename(CLIPS)); if (mode === 'stills') fs.rmSync(out, { recursive: true, force: true }); fs.mkdirSync(out, { recursive: true });
-  const text = fs.readFileSync(path.join(HERE, 'film', SNOW ? 'winter.js' : 'shots.js'), 'utf8'), pick = s => !ids.length || ids.some(i => s.id.startsWith(i)), t0 = Date.now(); let queue = null, total = 0, done = 0;
+  const text = fs.readFileSync(path.join(HERE, 'film', FIRST ? 'shots.js' : FILM + '.js'), 'utf8'), pick = s => !ids.length || ids.some(i => s.id.startsWith(i)), t0 = Date.now(); let queue = null, total = 0, done = 0;
   await Promise.all(Array.from({ length: Math.max(1, JOBS) }, async (_, j) => {
     await new Promise(r => setTimeout(r, j * 1500)); const { browser, page } = await open(P, port, 'j' + j, mode === 'stills' ? 1 : DRAW);
     try {
@@ -71,7 +74,7 @@ async function shots(mode) {
         const ts = Date.now(); await page.evaluate((i, r) => film.begin(i, r), s.i, FPS);
         if (mode === 'stills') { const at = Array.from({ length: AT }, (_, k) => Math.round(k / (AT - 1) * (s.n - 1))); for (let f = 0, k = 0; f < s.n; f++) if (at.includes(f)) fs.writeFileSync(path.join(out, `${s.id}-${'abcdefghijkl'[k++]}.jpg`), Buffer.from(await page.evaluate((f, t, lang) => { film.frame(f); const c = document.createElement('canvas'); c.width = innerWidth; c.height = innerHeight; const g = c.getContext('2d'); g.drawImage(document.querySelector('#c'), 0, 0, c.width, c.height); film.cards(t, lang); g.drawImage(document.querySelector('#cards'), 0, 0); return c.toDataURL('image/jpeg', .9).slice(23); }, f, s.a + f / FPS, LANG), 'base64')); else await page.evaluate(f => film.step(f), f); }
         else {
-          const ff = pipe(['-f', 'image2pipe', '-framerate', String(FPS), '-c:v', 'mjpeg', '-i', '-', '-vf', `scale=${WIDE}:${TALL}:flags=lanczos:in_color_matrix=bt601:in_range=pc:out_color_matrix=bt709:out_range=tv${!SNOW && s.id.startsWith('25') ? ',hue=s=0,eq=contrast=1.22:brightness=0.02' : ''},setsar=1`, '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '8', '-pix_fmt', 'yuv444p', '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-color_range', 'tv', path.join(out, s.id + '.mp4')]);
+          const ff = pipe(['-f', 'image2pipe', '-framerate', String(FPS), '-c:v', 'mjpeg', '-i', '-', '-vf', `scale=${WIDE}:${TALL}:flags=lanczos:in_color_matrix=bt601:in_range=pc:out_color_matrix=bt709:out_range=tv${FIRST && s.id.startsWith('25') ? ',hue=s=0,eq=contrast=1.22:brightness=0.02' : ''},setsar=1`, '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '8', '-pix_fmt', 'yuv444p', '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-color_range', 'tv', path.join(out, s.id + '.mp4')]);
           for (let f = 0; f < s.n; f++) await ff.put(Buffer.from(await grab(page, f), 'base64')); await ff.end();
         }
         done += s.n; const el = (Date.now() - t0) / 1000; console.log(`${s.id.padEnd(14)} ${String(s.n).padStart(4)} frames ${((Date.now() - ts) / 1000).toFixed(0).padStart(4)} s   ${Math.round(100 * done / total)}% after ${el.toFixed(0)} s`);
@@ -83,7 +86,7 @@ async function shots(mode) {
 }
 
 async function cards() { // shared out among the Chromes, a stretch of the film each
-  const P = await puppeteer(), srv = await serve(), all = LONG * FPS, J = Math.max(1, JOBS), part = j => CARDS.replace('.mov', `-${j}.mov`);
+  const P = await puppeteer(), srv = await serve(), all = Math.round(LONG * FPS), J = Math.max(1, JOBS), part = j => CARDS.replace('.mov', `-${j}.mov`);
   await Promise.all(Array.from({ length: J }, async (_, j) => {
     const { browser, page } = await open(P, srv.address().port, 'cards' + j, 1); await page.evaluate((w, h) => { const c = document.querySelector('#cards'); c.width = w; c.height = h; }, WIDE, TALL); const ff = pipe(['-f', 'image2pipe', '-framerate', String(FPS), '-c:v', 'png', '-i', '-', '-c:v', 'qtrle', part(j)]);
     for (let f = Math.round(all * j / J); f < Math.round(all * (j + 1) / J); f++) await ff.put(Buffer.from(await page.evaluate((t, l) => { film.cards(t, l); return document.querySelector('#cards').toDataURL('image/png').slice(22); }, f / FPS, LANG), 'base64'));

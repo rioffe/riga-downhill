@@ -73,6 +73,8 @@ input:focus{outline:none;border-color:var(--ink)}
 .season button{flex:1;border:0;background:none;padding:8px 4px;font:700 14px Oswald,sans-serif;letter-spacing:.06em;text-transform:uppercase;color:var(--ink);cursor:pointer;display:flex;align-items:center;justify-content:center;gap:7px}
 .season svg{width:17px;height:17px;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;fill:none}
 .season button.on{background:var(--accent);color:#fff}
+.rides{margin:6px 22px 2px}.rides button{padding:7px 4px}
+#breathBox{height:auto!important}#breathBar{transition:fill .3s}
 :root.snow{--paper:#e9eff5;--paper2:#fbfdff;--ink:#1c2a3a;--muted:#5d6d7f;--line:#c3d1de;--accent:#1f5fa8;--panel:rgba(233,239,245,.97)}
 .snow .res tr.me{background:#d7e8fa}
 .snow #loading{background:radial-gradient(circle at 50% 40%,#3c5674,#121a26)}
@@ -155,6 +157,7 @@ input:focus{outline:none;border-color:var(--ink)}
     <div class="sub" data-t="sub">Summer 1986. Plywood, bearings, a bit of rope. Build it, paint it, race it.</div>
   </header>
   <div class="season" role="group"><button data-season="summer"><svg viewBox="0 0 20 20"><circle cx="10" cy="10" r="3.6"/><path d="M10 1.5v2.4M10 16.1v2.4M1.5 10h2.4M16.1 10h2.4M4 4l1.7 1.7M14.3 14.3 16 16M16 4l-1.7 1.7M5.700 14.3 4 16"/></svg><span></span></button><button data-season="winter"><svg viewBox="0 0 20 20"><path d="M10 1.500v17M2.640 5.750l14.720 8.500M17.360 5.750 2.640 14.250M7.700 3.200 10 5.200l2.300-2M7.700 16.800 10 14.800l2.300 2M3 9.200l2.900-1L5.300 5.200M17 10.800l-2.900 1 .6 3M5.300 14.800l.6-3-2.900-1M14.700 5.200l-.6 3 2.900 1"/></svg><span></span></button></div>
+  <div class="seg rides" role="group"></div>
   <nav class="tabs" id="tabs"></nav>
   <div class="pane" id="pane"></div>
   <footer>
@@ -180,6 +183,7 @@ input:focus{outline:none;border-color:var(--ink)}
       <g fill="none" stroke-linecap="round"><path id="legL" stroke="#1c2a3a" stroke-width="9"/><path id="legR" stroke="#1c2a3a" stroke-width="9"/></g>
       <g id="leanSled"><path d="M-17 20V6M17 20V6" stroke="#dfe7ee" stroke-width="4" stroke-linecap="round"/><rect x="-22" y="1" width="44" height="6" rx="2" id="leanSeat" stroke="#fff" stroke-width="1"/>
         <g id="leanKid"><path d="M-11 0Q-14-19 0-19T11 0Z" id="leanCoat" stroke="#fff" stroke-width="1.200"/><circle cy="-25" r="7.500" fill="#f0c3a2" stroke="#fff" stroke-width="1.200"/><path d="M-7.500-26Q-7-34 0-34T7.500-26Z" id="leanHat"/></g></g></svg>
+    <svg id="breathBox" class="hidden" viewBox="-70 -9 140 20"><rect x="-66" y="-6" width="132" height="13" rx="6.500" fill="rgba(0,0,0,.35)" stroke="#fff" stroke-width="1.500"/><rect id="breathBar" x="-63" y="-3" width="126" height="7" rx="3.500" fill="#8fe06a"/></svg>
     <div data-t="rope">ROPE</div>
   </div>
   <div id="banner"><div id="bigMsg"></div><div id="smallMsg"></div></div>
@@ -198,7 +202,7 @@ input:focus{outline:none;border-color:var(--ink)}
 
 <script type="module">
 import * as THREE from 'three';
-import { G, STEP, clamp, lerp, approach, HILLS, kartStats, startGrid, makeRacer, pushKart, stepKart, collideKarts, aiControl } from './js/sim.js';
+import { G, STEP, buildTrack, clamp, lerp, approach, HILLS, kartStats, startGrid, makeRacer, pushKart, stepKart, collideKarts, aiControl } from './js/sim.js';
 import { loadAssets, canvasTex } from './js/assets.js';
 import { canvas, renderer, quality, resize, renderFrame, U } from './js/render.js';
 import { makeKart, makeKid, FRIENDS, pushStance, settle, plant, CUTS } from './js/kart.js';
@@ -230,18 +234,21 @@ const store = {
 };
 const cfg = Object.assign({ wb: 'medium', br: 'medium', bl: 'sandbag', a: '#c8102e', b: '#ffffff', stripe: 'center', num: 7,
   name: '', rivals: ['andris', 'ilze', 'inga'], hill: 'arkadijas',
-  who: 'boy', top: 'tee', knit: 'star', season: 'summer', wtop: 'puffer', what: 'knit', wribbon: 'none', scarf: 'yes', boots: 'felt', cut: 'swept', hairColor: '#6b4423', hat: 'helmet', ribbon: 'none', socks: 'none', shoes: 'keds', beads: 'no' }, store.get('cfg', {}));
+  who: 'boy', top: 'tee', knit: 'star', season: 'summer', rideS: 'kart', rideW: 'sled', wtop: 'puffer', what: 'knit', wribbon: 'none', scarf: 'yes', boots: 'felt', cut: 'swept', hairColor: '#6b4423', hat: 'helmet', ribbon: 'none', socks: 'none', shoes: 'keds', beads: 'no' }, store.get('cfg', {}));
 if (cfg.name === 'Rookie') cfg.name = ''; // the usual name, which older saves hold in English
 const riderName = () => cfg.name || W.rookie[cfg.who];
 const winter = () => cfg.season === 'winter';
+/** What is raced: a kart or a bicycle in summer, a sled or skis in winter. `own` is 'bike' or 'ski' when it goes on the rider's own legs, else null. */
+const RIDES = { summer: ['kart', 'bike'], winter: ['sled', 'ski'] }, rideKey = () => winter() ? 'rideW' : 'rideS', ride = () => cfg[rideKey()], own = () => ['bike', 'ski'].includes(ride()) ? ride() : null;
 /** What the rivals and those who push put on when it snows. */
 const WARM = {
   andris: { top: 'ski', hat: 'knit', knit: 'zigzag', boots: 'moon' }, ilze: { top: 'coat', hat: 'knit', knit: 'star', boots: 'felt' }, juris: { top: 'sheep', hat: 'ushanka', boots: 'felt' },
   inga: { top: 'puffer', hat: 'ushanka', boots: 'moon' }, maris: { top: 'puffer', hat: 'ushanka', boots: 'felt' }, peteris: { top: 'nordic', knit: 'star', hat: 'knit', boots: 'felt', scarf: 'yes' },
 };
-const warmly = (look, i = 0) => ({ ...look, winter: true, sled: true, socks: 'none', shoes: 'keds', beads: false, scarf: 'yes', ...(WARM[look.id] || { top: ['puffer', 'coat', 'sheep', 'ski'][i % 4], hat: ['knit', 'knit', 'ushanka', 'knit'][i % 4], boots: i % 2 ? 'moon' : 'felt' }) });
+const warmly = (look, i = 0) => ({ ...look, winter: true, sled: !own(), socks: 'none', shoes: 'keds', beads: false, scarf: 'yes', ...(WARM[look.id] || { top: ['puffer', 'coat', 'sheep', 'ski'][i % 4], hat: ['knit', 'knit', 'ushanka', 'knit'][i % 4], boots: i % 2 ? 'moon' : 'felt' }) });
 /** The player as a look for makeKart. */
-const rider = () => winter() ? { ...cfg, girl: cfg.who === 'girl', hair: cfg.hairColor, seed: 3, driver: true, winter: true, sled: true, top: cfg.wtop === 'coat' && cfg.who !== 'girl' ? 'puffer' : cfg.wtop, hat: cfg.what, ribbon: cfg.who === 'girl' ? cfg.wribbon : 'none', socks: 'none', shoes: 'keds', beads: false, cut: cfg.who !== 'girl' && cfg.cut === 'plaits' ? 'swept' : cfg.cut } : summerRider();
+const rider = () => ({ ...(winter() ? winterRider() : summerRider()), ride: own() });
+const winterRider = () => ({ ...cfg, girl: cfg.who === 'girl', hair: cfg.hairColor, seed: 3, driver: true, winter: true, sled: !own(), top: cfg.wtop === 'coat' && cfg.who !== 'girl' ? 'puffer' : cfg.wtop, hat: cfg.what, ribbon: cfg.who === 'girl' ? cfg.wribbon : 'none', socks: 'none', shoes: 'keds', beads: false, cut: cfg.who !== 'girl' && cfg.cut === 'plaits' ? 'swept' : cfg.cut });
 const summerRider = () => { const girl = cfg.who === 'girl'; return { ...cfg, girl, hair: cfg.hairColor, seed: 3, driver: true, beads: girl && cfg.beads === 'yes', ...(!girl && { ribbon: 'none', top: cfg.top === 'dress' ? 'tee' : cfg.top, cut: cfg.cut === 'plaits' ? 'swept' : cfg.cut }) }; };
 const saveCfg = () => store.set('cfg', cfg);
 
@@ -250,14 +257,14 @@ const $ = s => document.querySelector(s);
 const R = Math.random;
 await Promise.all([loadAssets(p => { $('#loadBar').style.width = Math.round(p * 100) + '%'; }), loadDriver()]);
 
-function nameSprite(text, color) {
+function nameSprite(text, color, y = 1.3) {
   const tex = canvasTex(256, 64, (g, w, h) => {
     g.fillStyle = 'rgba(20,16,12,.6)'; g.beginPath(); g.roundRect(4, 8, w - 8, h - 16, 12); g.fill();
     g.fillStyle = color; g.fillRect(14, 22, 8, 20);
     g.fillStyle = '#fff'; g.font = '700 28px Oswald, "Arial Narrow", sans-serif'; g.textBaseline = 'middle'; g.fillText(text.toUpperCase(), 32, h / 2 + 1);
   });
   const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, depthWrite: false }));
-  s.scale.set(1.1, 0.275, 1); s.position.y = 1.3; return s;
+  s.scale.set(1.1, 0.275, 1); s.position.y = y; return s;
 }
 
 // ---------------------------------------------------------------- garage scene
@@ -288,12 +295,19 @@ const audio = {
       this.roll = mk('lowpass', 200, 0.7); this.whine = mk('bandpass', 900, 8); this.skid = mk('bandpass', 2400, 3); this.hiss = mk('bandpass', 3200, .5); this.crunch = mk('lowpass', 420, 1.2);
     } catch (e) { this.ctx = null; }
   },
-  update(speed, slide, grass, heel = 0) {
+  update(speed, slide, grass, heel = 0, k = null) {
     if (!this.ctx) return;
-    const t = this.ctx.currentTime, s = Math.min(1, speed / 16);
+    const t = this.ctx.currentTime, s = Math.min(1, speed / 16), kind = own();
+    if (kind === 'bike') { // tyres hum, a chain purrs, loose sand crackles
+      for (const n of [this.crunch]) n.g.gain.setTargetAtTime(0, t, 0.05);
+      this.roll.g.gain.setTargetAtTime(s * (grass ? 0.7 : 0.26), t, 0.08); this.roll.f.frequency.setTargetAtTime(grass ? 220 + s * 260 : 260 + s * 700, t, 0.1);
+      this.whine.g.gain.setTargetAtTime((k?.effort || 0) * Math.min(1, speed / 5) * (0.02 + 0.012 * Math.sin((k?.turnover || 0) * 2)), t, 0.03); this.whine.f.frequency.setTargetAtTime(1500 + s * 1400, t, 0.1);
+      this.hiss.g.gain.setTargetAtTime(s * s * 0.1, t, 0.2); this.hiss.f.frequency.setTargetAtTime(700 + s * 500, t, 0.2); this.skid.g.gain.setTargetAtTime(Math.min(0.12, slide * 0.1), t, 0.05); return;
+    }
     if (winter()) { // steel on snow: a hiss that rises with speed, and the scrape of a heel
       for (const n of [this.roll, this.whine, this.skid]) n.g.gain.setTargetAtTime(0, t, 0.05);
-      this.hiss.g.gain.setTargetAtTime(s * (grass ? 0.1 : 0.17) + Math.min(0.12, slide * 0.06), t, 0.08); this.hiss.f.frequency.setTargetAtTime((grass ? 1100 : 1900) + s * 2600, t, 0.1);
+      const kick = kind === 'ski' ? 1.5 + (k?.effort || 0) * 3 * Math.abs(Math.sin(k?.turnover || 0)) : 1; // on skis a swish to every stride
+      this.hiss.g.gain.setTargetAtTime(s * kick * (grass ? 0.1 : 0.17) + Math.min(0.12, slide * 0.06), t, kind ? 0.04 : 0.08); this.hiss.f.frequency.setTargetAtTime((grass ? 1100 : 1900) + s * 2600, t, 0.1);
       this.crunch.g.gain.setTargetAtTime(Math.min(1, s * (grass ? 1.1 : 0.25) + heel * s * 0.9), t, 0.05); this.crunch.f.frequency.setTargetAtTime(300 + s * 380 + heel * 260, t, 0.08); return;
     }
     this.hiss.g.gain.setTargetAtTime(0, t, 0.05); this.crunch.g.gain.setTargetAtTime(0, t, 0.05);
@@ -308,6 +322,12 @@ const audio = {
     const t = this.ctx.currentTime, o = this.ctx.createOscillator(), g = this.ctx.createGain();
     o.type = type; o.frequency.value = freq; g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.001, t + dur);
     o.connect(g).connect(this.master); o.start(t); o.stop(t + dur + 0.05);
+  },
+  /** The bicycle bell, as in Kashtan: the lever spins a wheel, and its two loose discs strike the gong, fast and then slower. */
+  bell() {
+    if (!this.ctx || this.ctx.currentTime < (this.rung || 0)) return; const ctx = this.ctx, t0 = ctx.currentTime, hits = []; this.rung = t0 + 0.3; let t = t0, dt = 0.024;
+    for (let i = 0; t < t0 + 0.46; i++) { hits.push([t, (1 - (t - t0) * 1.1) * (i & 1 ? 0.75 : 1) * (0.8 + Math.random() * 0.4)]); t += dt * (i & 1 ? 1.15 : 0.85); dt *= 1.07; }
+    for (const [f, v, tau] of [[2700, 0.1, 0.32], [4120, 0.05, 0.16], [1660, 0.03, 0.25], [6350, 0.013, 0.06]]) { const o = ctx.createOscillator(), g = ctx.createGain(); o.frequency.value = f * (0.995 + Math.random() * 0.01); g.gain.setValueAtTime(0, t0); for (const [at, a] of hits) { g.gain.setValueAtTime(v * a, at); g.gain.setTargetAtTime(0, at, tau); } o.connect(g).connect(this.master); o.start(t0); o.stop(t + tau * 8); }
   },
   birdT: 2,
   birds(dt) { // a finch or a blackbird somewhere in the trees
@@ -328,22 +348,24 @@ const audio = {
 };
 
 // ---------------------------------------------------------------- input
-const keys = { left: false, right: false, brake: false };
+const keys = { left: false, right: false, brake: false, go: false };
 let pushQueued = 0;
-const KEYMAP = { ArrowLeft: 'left', KeyA: 'left', ArrowRight: 'right', KeyD: 'right', ArrowDown: 'brake', KeyS: 'brake' };
+const KEYMAP = { ArrowLeft: 'left', KeyA: 'left', ArrowRight: 'right', KeyD: 'right', ArrowDown: 'brake', KeyS: 'brake', ArrowUp: 'go', KeyW: 'go', Space: 'go' };
 addEventListener('keydown', e => {
   if (e.target.tagName === 'INPUT') return;
   if (KEYMAP[e.code]) { keys[KEYMAP[e.code]] = true; e.preventDefault(); }
   if ((e.code === 'Space' || e.code === 'ArrowUp' || e.code === 'KeyW') && !e.repeat) { pushQueued++; e.preventDefault(); }
+  if (e.code === 'KeyB' && !e.repeat && own() === 'bike' && mode !== 'garage') audio.bell();
   if (e.code === 'KeyR' && mode === 'race') resetPlayer();
   if ((e.code === 'Escape' || e.code === 'KeyP') && (mode === 'race' || mode === 'countdown')) setPaused(!paused);
 });
 addEventListener('keyup', e => { if (KEYMAP[e.code]) keys[KEYMAP[e.code]] = false; });
+addEventListener('blur', () => { for (const k in keys) keys[k] = false; });
 const touchBtn = (id, on, off) => { const b = $(id); b.addEventListener('pointerdown', e => { e.preventDefault(); on(); }); for (const ev of ['pointerup', 'pointerleave', 'pointercancel']) b.addEventListener(ev, off); };
 touchBtn('#tL', () => keys.left = true, () => keys.left = false);
 touchBtn('#tR', () => keys.right = true, () => keys.right = false);
 touchBtn('#tB', () => keys.brake = true, () => keys.brake = false);
-touchBtn('#tP', () => pushQueued++, () => { });
+touchBtn('#tP', () => { pushQueued++; keys.go = true; }, () => keys.go = false);
 const isTouch = matchMedia('(pointer: coarse)').matches;
 const pushKey = () => isTouch ? W.page.push : W.space; // what the messages say to tap
 
@@ -352,18 +374,23 @@ const HAIR_COLOURS = ['#2e2018', '#6b4423', '#8a5a30', '#8a3d1c', '#c69a55', '#d
 const cutsFor = () => { const real = hasDriver(rider()) && cuts.length; return Object.fromEntries(Object.entries(W.cut).filter(([k]) => real ? cuts.includes(k) && (k !== 'plaits' || cfg.who === 'girl') : CUTS[k])); };
 let tab = 0;
 const bars = (c) => {
-  if (winter()) c = { ...c, sled: true }; const st = kartStats(c), low = winter() ? [0, .07, 2.2, -.65] : [0, 0, 0, 0];
+  const kind = own(); if (winter()) c = { ...c, sled: !kind }; if (kind) c = { ...c, ride: kind }; const st = kartStats(c), low = winter() ? [0, .07, 2.2, -.65] : [0, 0, 0, 0];
   const top = Math.sqrt((0.11 - st.roll) * G / st.drag);
-  const v = [(top - 12.5) / 4.2, (st.mu + low[1] - 0.5) / 0.25, (Math.sqrt(st.steerK) + low[2] - 4.5) / 6, (1.8 - st.wobble + low[3]) / 1.4];
+  const flat = v => st.power / v - st.roll * G - st.drag * v * v, fast = kind && [...Array(140)].findIndex((_, i) => flat(1 + i / 10) < 0) / 10 + st.vtop * .35, climb = kind && st.force * .55 + st.power * .3 * (st.kick || 1) - st.roll * 22 + (st.kick || 0) * 2;
+  const v = kind ? [kind === 'bike' ? (fast - 10.7) / 1.5 : (fast - 9.6) / 1.2, kind === 'bike' ? (climb - 1.5) / 1.4 : (climb - 2.5) / 1.9, (Math.sqrt(st.steerK) * st.turn - (kind === 'bike' ? 7 : 1.6)) / (kind === 'bike' ? 3.6 : 4.6), (st.mu - (kind === 'bike' ? .6 : .45)) / (kind === 'bike' ? .28 : .2)] : [(top - 12.5) / 4.2, (st.mu + low[1] - 0.5) / 0.25, (Math.sqrt(st.steerK) + low[2] - 4.5) / 6, (1.8 - st.wobble + low[3]) / 1.4];
   return `<div class="stats">${v.map((x, i) => `<span>${W.stats[i]}</span><div class="bar"><i style="width:${Math.round(clamp(x, 0.08, 1) * 100)}%"></i></div>`).join('')}</div>`;
 };
 const seg = (key, opts = W[key], now = cfg[key], kind = '') => `<div class="seg ${kind}">${Object.entries(opts).map(([k, o]) => `<button data-act="${key}:${k}" class="${now === k ? 'on' : ''}">${o}</button>`).join('')}</div>`;
-const bestKey = id => winter() ? id + '-winter' : id; // each season has its own records
+const bestKey = id => own() ? `${id}-${own()}` : winter() ? id + '-winter' : id; // each season and each ride has its own records
+/** The hill as it is raced now: on a bicycle or on skis the way through the park goes up as well as down. */
+const course = hill => own() ? { ...hill, course: own(), winter: winter(), key: `${hill.id}-${own()}` } : winter() ? { ...hill, winter: true } : hill;
+const climbs = {}, climbOf = hill => { const h = course(hill); return Math.round(climbs[h.key] ??= buildTrack(h).climb); };
 const fmt = t => t == null ? '—' : `${Math.floor(t / 60)}:${(t % 60).toFixed(2).padStart(5, '0').replace('.', W.point)}`;
 const hairPicker = cutNow => `<div class="group"><h3>${W.hair}</h3><div class="seg three">${Object.entries(cutNow).map(([k, n]) => `<button data-act="cut:${k}" class="${(cutNow[rider().cut] ? rider().cut : cfg.who === 'girl' ? 'braid' : 'crew') === k ? 'on' : ''}">${n}</button>`).join('')}</div>
       <div class="hairs">${HAIR_COLOURS.map((c, i) => `<button class="sw ${cfg.hairColor === c ? 'on' : ''}" data-act="hairColor:${c}" style="background:${c}" title="${W.hairColours[i]}" aria-label="${W.hairColours[i]}"></button>`).join('')}</div></div>`;
 function renderGarage() {
   for (const b of document.querySelectorAll('[data-season]')) { const on = b.dataset.season === cfg.season; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); b.querySelector('span').textContent = W.season[b.dataset.season]; }
+  $('.rides').innerHTML = RIDES[cfg.season].map(k => `<button data-ride="${k}" class="${ride() === k ? 'on' : ''}" aria-pressed="${ride() === k}">${W.ride[k]}</button>`).join('');
   $('#tabs').innerHTML = W.tabs.map((t, i) => `<button class="tab ${i === tab ? 'on' : ''}" data-tab="${i}"><b>${i + 1}</b>${t}</button>`).join('');
   let h = '';
   if (tab === 0) {
@@ -396,7 +423,7 @@ function renderGarage() {
     h += `<div class="group"><h3>${W.pick}</h3><div class="cards">${ROSTER.map(r => `<button class="card ${cfg.rivals.includes(r.id) ? 'on' : ''}" data-act="rival:${r.id}"><div class="nm"><span class="dot" style="background:${r.a};border-color:${r.b}"></span>${W.crew[r.id][0]}</div><div class="nk">${W.crew[r.id][1]}</div><div class="bl">${W.crew[r.id][2]}</div></button>`).join('')}</div></div>`;
   } else {
     const best = store.get('best', {});
-    h += `<div class="group"><h3>${W.which}</h3><div class="hills">${HILLS.map(hl => `<button class="card ${cfg.hill === hl.id ? 'on' : ''}" data-act="hill:${hl.id}"><div class="nm">${W.hill[hl.id][0]}</div><div class="bl">${W.hill[hl.id][1]}</div><div class="meta"><span>${put(W.metres, hl.length)}</span><span>${put(W.grade, Math.round(hl.grade * 100))}</span><span>${put(W.best, fmt(best[bestKey(hl.id)]))}</span></div></button>`).join('')}</div></div>`;
+    h += `<div class="group"><h3>${W.which}</h3><div class="hills">${HILLS.map(hl => `<button class="card ${cfg.hill === hl.id ? 'on' : ''}" data-act="hill:${hl.id}"><div class="nm">${W.hill[hl.id][0]}</div><div class="bl">${W.hill[hl.id][1]}</div><div class="meta"><span>${put(W.metres, hl.length)}</span><span>${own() ? put(W.climbs, climbOf(hl)) : put(W.grade, Math.round(hl.grade * 100))}</span><span>${put(W.best, fmt(best[bestKey(hl.id)]))}</span></div></button>`).join('')}</div></div>`;
   }
   $('#pane').innerHTML = h;
   $('#nextBtn').textContent = tab < W.tabs.length - 1 ? W.next : W.back;
@@ -424,12 +451,16 @@ $('#pane').addEventListener('input', e => {
   if (f === 'a' || f === 'b') document.querySelectorAll('.sw').forEach(s => s.classList.remove('on'));
 });
 $('#raceBtn').addEventListener('click', startRace);
-function setSeason(s) { cfg.season = s; document.documentElement.classList.toggle('snow', winter()); setSnow(winter()); $('#leanBox').classList.toggle('hidden', !winter()); $('#ropeBox svg').classList.toggle('hidden', winter()); renderGarage(); }
-document.querySelector('.season').addEventListener('click', e => { const b = e.target.closest('[data-season]'); if (b && b.dataset.season !== cfg.season) { setSeason(b.dataset.season); saveCfg(); refreshPreview(); } });
+function setSeason(s) {
+  cfg.season = s; if (!RIDES[s].includes(ride())) cfg[rideKey()] = RIDES[s][0]; document.documentElement.classList.toggle('snow', winter()); setSnow(winter(), own());
+  $('#leanBox').classList.toggle('hidden', ride() !== 'sled'); $('#ropeBox svg').classList.toggle('hidden', ride() !== 'kart'); $('#breathBox').classList.toggle('hidden', !own()); renderGarage(); onResize();
+}
+$('.season').addEventListener('click', e => { const b = e.target.closest('[data-season]'); if (b && b.dataset.season !== cfg.season) { setSeason(b.dataset.season); saveCfg(); refreshPreview(); } });
+$('.rides').addEventListener('click', e => { const b = e.target.closest('[data-ride]'); if (b && b.dataset.ride !== ride()) { cfg[rideKey()] = b.dataset.ride; setSeason(cfg.season); saveCfg(); refreshPreview(); } });
 document.querySelector('.langs').addEventListener('click', e => { const b = e.target.closest('[data-lang]'); if (b) { setLang(b.dataset.lang); renderGarage(); } });
 
 // ---------------------------------------------------------------- race state
-const DEV = (() => { const q = new URLSearchParams(location.search); return { race: q.has('race'), auto: q.has('auto'), sim: +q.get('sim') || 0, hill: q.get('hill'), season: q.get('season') }; })();
+const DEV = (() => { const q = new URLSearchParams(location.search); return { race: q.has('race'), auto: q.has('auto'), sim: +q.get('sim') || 0, hill: q.get('hill'), season: q.get('season'), ride: q.get('ride') }; })();
 let mode = 'garage', paused = false, world = null, racers = [], player = null;
 let countdown = 0, raceTime = 0, finishWait = 0, lastBeep = 4, shake = 0, msgTimer = 0;
 const camera = new THREE.PerspectiveCamera(64, 1, 0.1, 2000);
@@ -442,7 +473,7 @@ function clearRacers() {
   world.scene.remove(fx.points, trails.mesh); fx.clear(); trails.clear();
   racers = [];
 }
-let starting = false;
+let starting = false, told = false; // told: that you are out of breath
 /** The name tags are drawn once, so their letters must be here by then (Cyrillic ones come in a file of their own). Without a network they don't come. */
 const tagFont = () => Promise.race([document.fonts.load('700 28px Oswald', cfg.rivals.map(id => W.crew[id]?.[0]).join('').toUpperCase()).catch(() => { }), new Promise(r => setTimeout(r, 1500))]);
 function startRace() {
@@ -454,21 +485,22 @@ function beginRace() {
   quality.settle();
   const hill = HILLS.find(h => h.id === cfg.hill) || HILLS[0];
   if (world) clearRacers();
-  const cold = winter(); world = getWorld(cold ? { ...hill, winter: true } : hill);
+  const cold = winter(), kind = own(); world = getWorld(course(hill)); told = false;
   const T = world.T;
   const slots = startGrid(T);
   const rivals = cfg.rivals.map(id => ROSTER.find(r => r.id === id)).filter(Boolean);
   rivals.forEach((r, i) => {
-    if (cold) r = warmly(r);
+    if (cold) r = warmly(r); r = { ...r, ride: kind };
     const k = makeRacer(r, T, slots[i][0], slots[i][1], { name: W.crew[r.id][0], nick: W.crew[r.id][1], skill: r.skill, laneTarget: slots[i][1] });
-    k.model = makeKart({ ...r, driver: r.id }); k.tag = nameSprite(W.crew[r.id][0], r.a); k.model.group.add(k.tag); racers.push(k);
+    k.model = makeKart({ ...r, driver: r.id }); k.tag = nameSprite(W.crew[r.id][0], r.a, kind ? 1.95 : 1.3); k.model.group.add(k.tag); racers.push(k);
   });
   const ps = slots[3];
-  player = makeRacer({ ...cfg, sled: cold }, T, ps[0], ps[1], { name: riderName(), nick: W.you, isPlayer: true, ai: false });
+  player = makeRacer({ ...cfg, sled: cold && !kind, ride: kind }, T, ps[0], ps[1], { name: riderName(), nick: W.you, isPlayer: true, ai: false });
   player.model = makeKart(rider()); racers.push(player);
   racers.forEach((k, i) => {
     const kid = makeKid({ ...(cold ? { ...warmly(FRIENDS[i], [2, 1, 3, 0][i]), sled: false } : FRIENDS[i]), lite: true });
     k.friend = { kid, on: true, v: 0, ph: i * 1.7, x: 0, z: 0, th: k.th, wave: 0, idx: k.idx };
+    if (kind) { const sd = i % 2 ? 1 : -1, j = Math.round((T.pre + 3.5 + i * 1.7) / STEP), d = sd * (4.7 + i * .12); Object.assign(k.friend, { on: false, x: T.px[j] + T.sx[j] * d, z: T.pz[j] + T.sz[j] * d, th: Math.atan2(-T.sx[j] * sd, -T.sz[j] * sd) + sd * .5, idx: j }); } // nobody needs a push: the friends stand by the start and wave
     world.scene.add(k.model.group, kid.group);
   });
   world.scene.add(fx.points); if (cold) world.scene.add(trails.mesh); world.activate();
@@ -510,6 +542,7 @@ function playerControl(k, dt) {
   for (const p of pads) if (p && Math.abs(p.axes[0]) > 0.12) { k.rope = approach(k.rope, p.axes[0], dt * 4); want = null; if (p.buttons[0]?.pressed && !k._padA) pushQueued++; k._padA = p.buttons[0]?.pressed; }
   if (want !== null) k.rope = approach(k.rope, want, dt * (want === 0 ? 3.2 : 2.0));
   k.brake = keys.brake || !!pads[0]?.buttons?.[6]?.pressed;
+  if (k.st.power) { k.go = keys.go || !!pads[0]?.buttons?.[0]?.pressed || !!pads[0]?.buttons?.[7]?.pressed ? 1 : 0; pushQueued = 0; return; }
   if (pushQueued > 0) {
     if (mode === 'race' && k.s < world.T.pre + 26 && k.speed < 6.8) { pushKart(k, 0.85 * k.st.push); }
     pushQueued = 0;
@@ -570,27 +603,27 @@ function syncAll(dt) {
   for (const k of racers) {
     const L = k.st.L, fx = Math.sin(k.th), fz = Math.cos(k.th);
     const floor = (x, z) => world.floor(x, z, k.idx), hF = floor(k.x + fx * L / 2, k.z + fz * L / 2), hB = floor(k.x - fx * L / 2, k.z - fz * L / 2);
-    const hL = floor(k.x + fz * 0.4, k.z - fx * 0.4), hR = floor(k.x - fz * 0.4, k.z + fx * 0.4);
-    const g = k.model.group, tx = Math.atan2(hB - hF, L), tz = Math.atan2(hL - hR, 0.8), ease = dt > 0 && Math.abs(tx - g.rotation.x) + Math.abs(tz - g.rotation.z) < 0.3 ? 1 - Math.exp(-dt * 30) : 1; // the kerb is a bump, not a jolt
+    const side = k.st.ride === 'ski' ? 0.13 : 0.4, hL = floor(k.x + fz * side, k.z - fx * side), hR = floor(k.x - fz * side, k.z + fx * side);
+    const g = k.model.group, tx = Math.atan2(hB - hF, L), tz = k.st.ride === 'bike' ? 0 : Math.atan2(hL - hR, side * 2), ease = dt > 0 && Math.abs(tx - g.rotation.x) + Math.abs(tz - g.rotation.z) < 0.3 ? 1 - Math.exp(-dt * 30) : 1; // the kerb is a bump, not a jolt
     g.position.set(k.x, (hF + hB) / 2, k.z); g.rotation.set(lerp(g.rotation.x, tx, ease), k.th, lerp(g.rotation.z, tz, ease), 'YXZ');
-    settle(g, k.model.wheels, k.st.wheelR, floor); if (k.grass) g.position.y += k.st.sled ? Math.sin(k.s * 2.1 + k.d) * 0.012 : Math.abs(Math.sin(k.spin * 1.5)) * 0.015;
-    k.model.update(k.del, k.spin, { dt, t: clock + k.friend.ph * 3, speed: k.speed, steer: k.rope * Math.abs(k.rope), brake: k.brake || k.finished && k.speed > 0.4 });
+    settle(g, k.model.wheels, k.st.wheelR, floor); if (k.grass) g.position.y += k.st.sled || k.st.ride === 'ski' ? Math.sin(k.s * 2.1 + k.d) * 0.012 : Math.abs(Math.sin(k.spin * 1.5)) * 0.015;
+    k.model.update(k.del, k.spin, { dt, t: clock + k.friend.ph * 3, speed: k.speed, steer: k.rope * Math.abs(k.rope), brake: k.brake || k.finished && k.speed > 0.4, turnover: k.st.power ? k.turnover : undefined, effort: k.effort });
     kickUp(k, dt, g.position.y); runFriend(k, dt);
     if (k.tag) k.tag.visible = Math.hypot(k.x - camera.position.x, k.z - camera.position.z) > 9;
   }
 }
 // dust from the grass, sparks when steel bearings slide on asphalt, scuffing shoes under braking
 function kickUp(k, dt, y) {
-  if (dt <= 0) return; if (k.st.sled) { snowUp(k, dt, y); return; }
-  const fxs = Math.sin(k.th), fzs = Math.cos(k.th), L = k.st.L / 2;
-  const wheel = (f, s) => [k.x + fxs * f * L + fzs * s * 0.42, y, k.z + fzs * f * L - fxs * s * 0.42];
+  if (dt <= 0) return; if (k.model.dig) { snowUp(k, dt, y); return; }
+  const fxs = Math.sin(k.th), fzs = Math.cos(k.th), L = k.st.L / 2, bike = k.st.ride === 'bike', wide = bike ? 0.03 : 0.42;
+  const wheel = (f, s) => [k.x + fxs * f * L + fzs * s * wide, y, k.z + fzs * f * L - fxs * s * wide];
   const near = Math.hypot(k.x - camera.position.x, k.z - camera.position.z) < 45; if (!near) return;
   const chance = r => R() < r * dt;
   for (const s of [-1, 1]) {
     if (k.grass && chance(k.speed * 4)) fx.dust(...wheel(-1, s), k.vx, k.vz, [0.42, 0.36, 0.22]);
-    if (!k.grass && k.slide > 0.03) { if (chance(60)) fx.sparks(...wheel(-1, s), k.vx, k.vz, 2); if (chance(25)) fx.dust(...wheel(-1, s), k.vx, k.vz, [0.5, 0.48, 0.44]); }
-    if (!k.grass && k.speed > 11 && chance(1.6)) fx.sparks(...wheel(-1, s), k.vx, k.vz, 2);
-    if ((k.brake || k.finished) && k.speed > 1.5 && chance(26)) fx.dust(...wheel(0.35, s), k.vx, k.vz, [0.5, 0.46, 0.4]);
+    if (!k.grass && k.slide > 0.03) { if (!bike && chance(60)) fx.sparks(...wheel(-1, s), k.vx, k.vz, 2); if (chance(25)) fx.dust(...wheel(-1, s), k.vx, k.vz, [0.5, 0.48, 0.44]); }
+    if (!bike && !k.grass && k.speed > 11 && chance(1.6)) fx.sparks(...wheel(-1, s), k.vx, k.vz, 2);
+    if ((k.brake || k.finished) && k.speed > 1.5 && chance(bike ? 8 : 26)) fx.dust(...wheel(bike ? -1 : 0.35, s), k.vx, k.vz, [0.5, 0.46, 0.4]);
   }
 }
 const _heel = new THREE.Vector3();
@@ -605,7 +638,7 @@ function snowUp(k, dt, y) {
     for (let n = Math.min(4, k.slide * 60) * k.speed * dt + R(); n > 1; n--) fx.snow(x, y, z, k.vx * .7 + fzs * s * 1.2, k.vz * .7 - fxs * s * 1.2, 1);
     const q = k.model.dig[i]; if (q > .6 && k.speed > 1) { g.localToWorld(_heel.copy(k.model.heels[i])); for (let n = (q - .4) * k.speed * 26 * dt + R(); n > 1; n--) fx.snow(_heel.x, _heel.y, _heel.z, k.vx * .75 + fzs * s * (1 + R() * 1.6), k.vz * .75 - fxs * s * (1 + R() * 1.6), 1.6); }
   }
-  k.puff = (k.puff ?? R() * 2) - dt; if (k.puff < 0) { k.puff = 1.7 + R(); k.model.kid.head.getWorldPosition(_heel); for (let n = 0; n < 5; n++) fx.breath(_heel.x + fxs * .16, _heel.y - .06, _heel.z + fzs * .16, k.vx + fxs * .5, k.vz + fzs * .5); }
+  k.puff = (k.puff ?? R() * 2) - dt; if (k.puff < 0) { k.puff = (1.7 + R()) * (1 - .6 * k.effort); k.model.kid.head.getWorldPosition(_heel); for (let n = 0; n < 5; n++) fx.breath(_heel.x + fxs * .16, _heel.y - .06, _heel.z + fzs * .16, k.vx + fxs * .5, k.vz + fzs * .5); }
 }
 // the friend who pushes you off, runs until they can't keep up, then stands and waves
 const FP = { handL: new THREE.Vector3(), handR: new THREE.Vector3(), footL: new THREE.Vector3(), footR: new THREE.Vector3(), toe: new THREE.Vector3(0, 0, 1), kneeUp: 0, kneeFwd: 1, kneeOut: 0.12 };
@@ -657,12 +690,12 @@ function placeCamera(dt, snap) {
   const fx = Math.sin(camYaw), fz = Math.cos(camYaw);
   const y = k.model.group.position.y;
   const intro = mode === 'countdown' ? 1 - smoother(clamp((3.6 - countdown) / 2.7, 0, 1)) : 0; // swing round from the front of the grid
-  const a = camYaw + intro * 2.5, dist = 4.5 - intro * 0.9; if (intro > 0) snap = true;
+  const a = camYaw + intro * 2.5, tall = k.model.tall ? 1 : 0, dist = 4.5 + tall * .35 - intro * 0.9; if (intro > 0) snap = true;
   _cp.set(k.x - Math.sin(a) * dist, 0, k.z - Math.cos(a) * dist);
-  _cp.y = Math.max(y + lerp(1.72, 0.95, intro), T.heightAt(_cp.x, _cp.z, k.idx) + world.lift(k.s, k.d) + lerp(1.1, 0.6, intro));
+  _cp.y = Math.max(y + lerp(1.72 + tall * .5, 0.95 + tall * .35, intro), T.heightAt(_cp.x, _cp.z, k.idx) + world.lift(k.s, k.d) + lerp(1.1, 0.6, intro));
   if (snap) camera.position.copy(_cp); else camera.position.lerp(_cp, 1 - Math.exp(-dt * 9));
   if (shake > 0) { camera.position.x += (R() - .5) * shake * 0.5; camera.position.y += (R() - .5) * shake * 0.4; shake = Math.max(0, shake - dt * 2.5); }
-  _look.set(k.x + fx * 4 * (1 - intro), y + 0.55, k.z + fz * 4 * (1 - intro));
+  _look.set(k.x + fx * 4 * (1 - intro), y + 0.55 + tall * .4, k.z + fz * 4 * (1 - intro));
   camera.up.set(0, 1, 0); camera.lookAt(_look); camRoll = lerp(camRoll, clamp(k.del * k.speed * 0.012, -0.05, 0.05), snap ? 1 : 1 - Math.exp(-dt * 4)); camera.rotateZ(-camRoll);
   if (k.speed > 5 && mode === 'race') { const q = Math.min(1, k.speed / 16) * (k.grass ? 0.02 : 0.004); camera.position.y += Math.sin(clock * 47) * q; camera.position.x += Math.sin(clock * 39) * q * 0.6; }
   const fov = 62 + Math.min(18, k.speed * 0.9);
@@ -690,9 +723,10 @@ function updateHud(dt) {
     for (const [id, s, q] of [['#legL', -1, L], ['#legR', 1, Rr]]) $(id).setAttribute('d', `M${s * 9} 0Q${s * lerp(12, 30, q)} ${lerp(4, -4, q)} ${s * lerp(12, 42, q)} ${lerp(4, 17, q)}`);
     if (hudFor !== k) { hudFor = k; $('#leanSeat').setAttribute('fill', k.cfg.b); $('#leanCoat').setAttribute('fill', k.cfg.a); $('#leanHat').setAttribute('fill', k.cfg.b); }
   }
+  if (k.st.power) { const b = $('#breathBar'); b.setAttribute('width', (126 * k.breath).toFixed(1)); b.setAttribute('fill', k.breath < .22 ? '#ff6a4d' : k.breath < .5 ? '#ffc84a' : '#8fe06a'); if (mode === 'race' && k.breath < .05 && !told && msgTimer <= 0) { told = true; flash('', put(W.tired, pushKey()), 2.6); } }
   // banner text
   if (msgTimer > 0) { msgTimer -= dt; if (msgTimer <= 0) flash('', '', 0); }
-  if (mode === 'race' && !k.finished && k.s < T.pre + 26 && k.speed < 6.8 && raceTime > 1.4 && msgTimer <= 0) { $('#smallMsg').textContent = put(W.friend, pushKey()); }
+  if (mode === 'race' && !k.finished && k.s < T.pre + 26 && k.speed < (k.st.power ? 1.5 : 6.8) && raceTime > 1.4 && msgTimer <= 0) { $('#smallMsg').textContent = put(W.friend, pushKey()); }
   else if (msgTimer <= 0) $('#smallMsg').textContent = '';
   // minimap
   mm.clearRect(0, 0, 300, 300);
@@ -707,13 +741,14 @@ function updateHud(dt) {
     mm.fillStyle = o.cfg.a; mm.strokeStyle = o.isPlayer ? '#fff' : o.cfg.b; mm.lineWidth = o.isPlayer ? 5 : 3;
     mm.beginPath(); mm.arc(x, y, o.isPlayer ? 12 : 9, 0, Math.PI * 2); mm.fill(); mm.stroke();
   }
-  audio.update(mode === 'race' ? k.speed : 0, k.slide, k.grass, k.model.dig ? Math.max(...k.model.dig) : 0);
+  audio.update(mode === 'race' ? k.speed : 0, k.slide, k.grass, k.model.dig ? Math.max(...k.model.dig) : 0, k);
 }
 
 // ---------------------------------------------------------------- loop
 let gBack = 1, gLow = .4, gNear = 0; // gNear: 0 looks at the whole kart, 1 at the rider
 function aimGarage() {
-  const k = gNear * gNear * (3 - 2 * gNear), z = gBack * lerp(1, .56, k); gCam.position.set(2.0 * z, lerp(1.3 * z, .62 + .42 * z, k), 2.45 * z); gCam.lookAt(0, lerp(gLow, .64, k), 0);
+  const k = gNear * gNear * (3 - 2 * gNear), up = own() ? 1 : 0, z = gBack * lerp(1, .56, k) * (1 + up * lerp(.3, .16, k)); // somebody on a bicycle or on skis is taller than somebody on a kart
+  gCam.position.set(2.0 * z, lerp(1.3 * z, .62 + up * .5 + .42 * z, k), 2.45 * z); gCam.lookAt(0, lerp(gLow + up * .38, .64 + up * .5, k), 0);
 }
 function onResize() {
   const w = innerWidth, h = innerHeight;
@@ -749,7 +784,7 @@ quality.onchange = () => world?.applyQuality();
 quality.set(new URLSearchParams(location.search).get('q') || store.get('gfx', 'auto'));
 for (const el of document.querySelectorAll('[data-gfx]')) { el.value = quality.pref; el.addEventListener('change', () => { quality.set(el.value); store.set('gfx', el.value); onResize(); document.querySelectorAll('[data-gfx]').forEach(o => o.value = el.value); }); }
 garage.enter();
-if (DEV.season) cfg.season = DEV.season === 'winter' ? 'winter' : 'summer';
+if (DEV.season) cfg.season = DEV.season === 'winter' ? 'winter' : 'summer'; if (DEV.ride) for (const s in RIDES) if (RIDES[s].includes(DEV.ride)) { cfg.season = s; cfg[rideKey()] = DEV.ride; }
 setSeason(cfg.season); refreshPreview(); onResize();
 // dev shortcuts: index.html?race (skip garage), &auto (AI drives you), &sim=600 (fast-forward N frames)
 if (HILLS.some(h => h.id === DEV.hill)) cfg.hill = DEV.hill;

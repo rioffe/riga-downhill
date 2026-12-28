@@ -32,6 +32,27 @@ export const WORDS = {
     place: 'P{n}', hudPlace: 'P{n}', winner: 'WINNER!', won: 'You won!', finished: 'You finished P{n}', you: 'You', rolling: 'still rolling',
     surface: { grass: 'grass!', slide: 'sliding', brake: 'feet down', road: 'asphalt' },
     season: { summer: 'Summer', winter: 'Winter' },
+    ride: { kart: 'Kart', bike: 'Bicycle', sled: 'Sled', ski: 'Skis' }, climbs: '{n} m of climbing',
+    bike: { // and what is said otherwise on a bicycle, and on skis
+      page: { sub: 'Summer 1986. One gear, two wheels, and your own two legs.', drag: 'Drag to turn the bicycle', rope: 'BREATH', feet: 'BRAKE', push: 'PEDAL', keys: 'hold <b>↑</b> pedal &nbsp; <b>←</b><b>→</b> steer<br><b>↓</b> back-pedal brake &nbsp; <b>B</b> bell<br><b>R</b> reset &nbsp; <b>Esc</b> pause' },
+      tabs: ['Build', 'Paint', 'Rider', 'Crew', 'Route'], walking: 'Pumping up the tyres…', wheelbase: 'Sprocket', bearings: 'Tyres', ballast: 'Fittings', runs: "How she'll ride", stats: ['Top speed', 'Climbing', 'Steering', 'Grip'],
+      wb: { short: '22 teeth', medium: '18 teeth', long: '15 teeth' }, wbHint: { short: 'Climbs like a goat. Your legs spin like mad on the flat.', medium: 'As it came from the factory. Good all round.', long: 'Slow to get going, hard on the climbs, flies once it rolls.' },
+      br: { small: 'Soft', medium: 'Firm', large: 'Rock hard' }, brHint: { small: 'Holds on in a bend, drags on the straight.', medium: 'Pressed with a thumb: just right.', large: 'Pumped till your arms gave out. Rolls for ever, slides in bends.' },
+      bl: { light: 'Stripped', sandbag: 'Standard', brick: 'Rack and bag' }, blHint: { light: 'Mudguards off, hidden behind the shed. Light and twitchy.', sandbag: 'Mudguards, reflector, bell. As mum bought it.', brick: 'A school satchel strapped on the back. Steady, and slow uphill.' },
+      hill: { arkadijas: ['Arkādijas parks', 'Up and down between birches and benches.'], meza: ['Mežaparks', 'A long ride over the dunes, through the pines.'], bastejkalns: ['Bastejkalns', 'Short and bendy. No time to catch your breath.'] },
+      crew: { ilze: ['Ilze', 'Lightning', 'Small bicycle, huge nerve. Takes the inside line.'], juris: ['Juris', 'The Professor', 'Counted the teeth on every sprocket. Twice.'], maris: ['Māris', 'The Brick', 'Rides with a full satchel. Nobody knows what is in it.'], peteris: ['Pēteris', 'Little Pēteris', "Borrowed his brother's bicycle. Can just reach the pedals."] },
+      which: 'Which route?', space: '↑', ready: 'Hold {n} to pedal when we go', go: 'GO! Hold {n} to pedal!', friend: 'Hold {n} to pedal!', tired: 'Out of breath! Let go of {n} and roll', surface: { brake: 'braking' },
+    },
+    ski: {
+      page: { sub: 'Winter 1986. Wooden skis, bamboo poles, wax from a tin.', drag: 'Drag to turn the skier', rope: 'BREATH', feet: 'PLOUGH', push: 'STRIDE', keys: 'hold <b>↑</b> stride &nbsp; <b>←</b><b>→</b> steer<br><b>↓</b> snowplough<br><b>R</b> reset &nbsp; <b>Esc</b> pause' },
+      tabs: ['Build', 'Paint', 'Rider', 'Crew', 'Route'], walking: 'Rubbing in the wax…', wheelbase: 'Ski length', bearings: 'Wax', ballast: 'Bindings', runs: "How they'll glide", stats: ['Glide', 'Climbing', 'Steering', 'Grip'],
+      wb: { short: '162 cm', medium: '180 cm', long: '198 cm' }, wbHint: { short: 'Borrowed from the school. Nimble in bends, slow on the straight.', medium: 'Reach up: the tips should touch your wrist.', long: "Grandad's. They run and run, but need room to turn." },
+      br: { small: 'Kick wax', medium: 'All-weather', large: 'Paraffin' }, brHint: { small: 'Sticks when you push off. Walks up any hill.', medium: 'One tin for every kind of snow. Good all round.', large: 'Ironed in on the kitchen stove. Glides beautifully, slips back on climbs.' },
+      bl: { light: 'Straps', sandbag: 'Cable', brick: 'Clamp' }, blHint: { light: 'Leather loops over any boot. Free heel, vague steering.', sandbag: 'A spring cable round the heel. Good all round.', brick: 'Steel jaws that hold the toe. Precise in bends, stiff when you kick.' },
+      hill: { arkadijas: ['Arkādijas parks', 'Up and down between frosted birches.'], meza: ['Mežaparks', 'A long trail over the dunes, through snowy pines.'], bastejkalns: ['Bastejkalns', 'Short and bendy. No time to catch your breath.'] },
+      crew: { andris: ['Andris', 'Iron Andris', 'School champion over three kilometres. Mentions it often.'], ilze: ['Ilze', 'Lightning', 'Short skis, huge nerve. Takes the inside line.'], juris: ['Juris', 'The Professor', 'Has a theory about wax. It works.'], maris: ['Māris', 'The Brick', 'Never seems to get tired. Never seems to turn, either.'], peteris: ['Pēteris', 'Little Pēteris', "Borrowed his brother's skis. And his boots."] },
+      which: 'Which trail?', space: '↑', ready: 'Hold {n} to stride when we go', go: 'GO! Hold {n} to stride!', friend: 'Hold {n} to stride!', tired: 'Out of breath! Let go of {n} and glide', surface: { brake: 'snowplough' },
+    },
     winter: { // what is said otherwise when there is snow
       page: { sub: 'Winter 1986. Bent steel, five slats, a bit of rope. Build it, paint it, hold on.', drag: 'Drag to turn the sled', rope: 'LEAN', keys: '<b>←</b><b>→</b> lean and dig a heel in &nbsp; <b>↓</b> both heels<br><b>Space</b> push start &nbsp; <b>R</b> reset &nbsp; <b>Esc</b> pause', feet: 'HEELS', mum: 'Mum is calling from the balcony. Your mittens are soaked. Five more minutes?', garage: 'Shed' },
       walking: 'Pulling the sleds up the hill…', wheelbase: 'Length', bearings: 'Runners', runs: "How she'll slide",
@@ -76,6 +97,27 @@ export const WORDS = {
     place: '{n}. vieta', hudPlace: '{n}.', winner: 'UZVARA!', won: 'Tu uzvarēji!', finished: 'Tev {n}. vieta', you: 'Tu', rolling: 'vēl brauc',
     surface: { grass: 'zāle!', slide: 'slīd', brake: 'kājas pie zemes', road: 'asfalts' },
     season: { summer: 'Vasara', winter: 'Ziema' },
+    ride: { kart: 'Ratiņi', bike: 'Ritenis', sled: 'Ragavas', ski: 'Slēpes' }, climbs: 'kāpums {n} m',
+    bike: {
+      page: { sub: '1986. gada vasara. Viens ātrums, divi riteņi un paša kājas.', drag: 'Velc, lai pagrieztu riteni', rope: 'ELPA', feet: 'BREMZE', push: 'MIN', keys: 'turi <b>↑</b> min pedāļus &nbsp; <b>←</b><b>→</b> stūrē<br><b>↓</b> bremzē ar pedāļiem &nbsp; <b>B</b> zvans<br><b>R</b> atpakaļ uz ceļa &nbsp; <b>Esc</b> pauze' },
+      tabs: ['Būve', 'Krāsa', 'Braucējs', 'Pagalms', 'Trase'], walking: 'Pumpējam riepas…', wheelbase: 'Zobrats', bearings: 'Riepas', ballast: 'Aprīkojums', runs: 'Kā tas brauks', stats: ['Ātrums', 'Kāpumi', 'Stūrēšana', 'Saķere'],
+      wb: { short: '22 zobi', medium: '18 zobi', long: '15 zobi' }, wbHint: { short: 'Kāpj kā kaza. Pa līdzenumu kājas griežas kā trakas.', medium: 'Kā no rūpnīcas. Labs visam.', long: 'Lēni sāk, grūti kāpj, bet ieskrējies lido.' },
+      br: { small: 'Mīkstas', medium: 'Stingras', large: 'Akmenscietas' }, brHint: { small: 'Līkumā turas, taisnē bremzē.', medium: 'Pārbaudītas ar īkšķi: tieši laikā.', large: 'Pumpētas, līdz rokas atkrita. Ripo bez gala, līkumos slīd.' },
+      bl: { light: 'Atvieglots', sandbag: 'Parasts', brick: 'Ar somu' }, blHint: { light: 'Dubļusargi noņemti un paslēpti aiz šķūņa. Viegls un nervozs.', sandbag: 'Dubļusargi, atstarotājs, zvans. Kā mamma nopirka.', brick: 'Aizmugurē piesprādzēta skolas soma. Stabils, bet kalnā lēns.' },
+      hill: { arkadijas: ['Arkādijas parks', 'Augšup un lejup starp bērziem un soliņiem.'], meza: ['Mežaparks', 'Garš brauciens pār kāpām, cauri priedēm.'], bastejkalns: ['Bastejkalns', 'Īss un līkumots. Nav laika atvilkt elpu.'] },
+      crew: { ilze: ['Ilze', 'Zibens', 'Mazs ritenis, liela drosme. Brauc pa iekšpusi.'], juris: ['Juris', 'Profesors', 'Saskaitīja zobus visiem zobratiem. Divreiz.'], maris: ['Māris', 'Ķieģelis', 'Brauc ar pilnu somu. Neviens nezina, kas tajā ir.'], peteris: ['Pēteris', 'Mazais Pēteris', 'Aizņēmās brāļa riteni. Pedāļus tikko aizsniedz.'] },
+      which: 'Kura trase?', space: '↑', ready: 'Pēc starta turi {n}, lai mītos', go: 'Turi {n}, lai mītos!', friend: 'Turi {n}, lai mītos!', tired: 'Pietrūka elpas! Atlaid {n} un ripo', surface: { brake: 'bremzē' },
+    },
+    ski: {
+      page: { sub: '1986. gada ziema. Koka slēpes, bambusa nūjas, smēre no bundžiņas.', drag: 'Velc, lai pagrieztu slēpotāju', rope: 'ELPA', feet: 'ARKLS', push: 'SLĪDI', keys: 'turi <b>↑</b> slēpo &nbsp; <b>←</b><b>→</b> stūrē<br><b>↓</b> bremzē ar arklu<br><b>R</b> atpakaļ uz ceļa &nbsp; <b>Esc</b> pauze' },
+      tabs: ['Būve', 'Krāsa', 'Braucējs', 'Pagalms', 'Trase'], walking: 'Smērējam slēpes…', wheelbase: 'Slēpju garums', bearings: 'Smēre', ballast: 'Stiprinājumi', runs: 'Kā tās slīdēs', stats: ['Slīdēšana', 'Kāpumi', 'Stūrēšana', 'Saķere'],
+      wb: { short: '162 cm', medium: '180 cm', long: '198 cm' }, wbHint: { short: 'No skolas noliktavas. Līkumos veiklas, taisnē lēnas.', medium: 'Pastiep roku: galiem jāsniedzas līdz plaukstai.', long: 'Vectēva. Slīd un slīd, bet pagriezienam vajag vietu.' },
+      br: { small: 'Turēšanas', medium: 'Universālā', large: 'Parafīns' }, brHint: { small: 'Atspērienā turas. Uzkāps jebkurā kalnā.', medium: 'Viena bundžiņa jebkuram sniegam. Laba visam.', large: 'Iegludināts uz virtuves plīts. Slīd lieliski, kāpumā slīd atpakaļ.' },
+      bl: { light: 'Siksnas', sandbag: 'Trose', brick: 'Skavas' }, blHint: { light: 'Ādas cilpas jebkuram zābakam. Papēdis brīvs, stūrēšana aptuvena.', sandbag: 'Atsperes trose ap papēdi. Laba visam.', brick: 'Tērauda žokļi tur purngalu. Līkumos precīzi, atspērienā stīvi.' },
+      hill: { arkadijas: ['Arkādijas parks', 'Augšup un lejup starp apsarmojušiem bērziem.'], meza: ['Mežaparks', 'Gara trase pār kāpām, cauri sniegotām priedēm.'], bastejkalns: ['Bastejkalns', 'Īss un līkumots. Nav laika atvilkt elpu.'] },
+      crew: { andris: ['Andris', 'Dzelzs Andris', 'Skolas čempions trīs kilometros. Bieži to piemin.'], ilze: ['Ilze', 'Zibens', 'Īsas slēpes, liela drosme. Brauc pa iekšpusi.'], juris: ['Juris', 'Profesors', 'Viņam ir teorija par smēri. Tā strādā.'], maris: ['Māris', 'Ķieģelis', 'Šķiet, nekad nenogurst. Un nekad nepagriežas.'], peteris: ['Pēteris', 'Mazais Pēteris', 'Aizņēmās brāļa slēpes. Un zābakus.'] },
+      which: 'Kura trase?', space: '↑', ready: 'Pēc starta turi {n}, lai slēpotu', go: 'Turi {n}, lai slēpotu!', friend: 'Turi {n}, lai slēpotu!', tired: 'Pietrūka elpas! Atlaid {n} un slīdi', surface: { brake: 'arkls' },
+    },
     winter: {
       page: { sub: '1986. gada ziema. Liekts tērauds, piecas līstes, gabals virves. Uzbūvē, nokrāso, turies!', drag: 'Velc, lai pagrieztu ragavas', rope: 'SVERIES', keys: '<b>←</b><b>→</b> sveries un bremzē ar papēdi &nbsp; <b>↓</b> abi papēži<br><b>Atstarpe</b> iestum &nbsp; <b>R</b> atpakaļ uz ceļa &nbsp; <b>Esc</b> pauze', feet: 'PAPĒŽI', mum: 'Mamma sauc no balkona. Cimdi slapji. Vēl piecas minūtes?', garage: 'Šķūnis' },
       walking: 'Velkam ragavas kalnā…', wheelbase: 'Garums', bearings: 'Slieces', runs: 'Kā tās slīdēs',
@@ -120,6 +162,27 @@ export const WORDS = {
     place: '{n}-е место', hudPlace: '{n}', winner: 'ПОБЕДА!', won: 'Победа!', finished: 'У тебя {n}-е место', you: 'Ты', rolling: 'ещё едет',
     surface: { grass: 'трава!', slide: 'занос', brake: 'ноги на земле', road: 'асфальт' },
     season: { summer: 'Лето', winter: 'Зима' },
+    ride: { kart: 'Тележка', bike: 'Велосипед', sled: 'Санки', ski: 'Лыжи' }, climbs: 'подъёмы {n} м',
+    bike: {
+      page: { sub: 'Лето 1986-го. Одна передача, два колеса и свои две ноги.', drag: 'Потяни, чтобы повернуть велосипед', rope: 'ДЫХАНИЕ', feet: 'ТОРМОЗ', push: 'КРУТИ', keys: 'держи <b>↑</b> крути педали &nbsp; <b>←</b><b>→</b> руль<br><b>↓</b> тормоз педалями &nbsp; <b>B</b> звонок<br><b>R</b> обратно на дорожку &nbsp; <b>Esc</b> пауза' },
+      tabs: ['Сборка', 'Краска', 'Гонщик', 'Двор', 'Трасса'], walking: 'Качаем шины…', wheelbase: 'Звёздочка', bearings: 'Шины', ballast: 'Оснастка', runs: 'Как поедет', stats: ['Скорость', 'Подъёмы', 'Руль', 'Сцепление'],
+      wb: { short: '22 зуба', medium: '18 зубьев', long: '15 зубьев' }, wbHint: { short: 'Лезет в гору, как коза. На ровном ноги крутятся как бешеные.', medium: 'Как с завода. Хороша во всём.', long: 'Трудно тронуться, трудно в гору, зато на ходу летит.' },
+      br: { small: 'Мягкие', medium: 'Упругие', large: 'Как камень' }, brHint: { small: 'В повороте держат, на прямой тормозят.', medium: 'Проверены большим пальцем: в самый раз.', large: 'Накачаны, пока руки не отвалились. Катятся без конца, в поворотах скользят.' },
+      bl: { light: 'Налегке', sandbag: 'Обычный', brick: 'С ранцем' }, blHint: { light: 'Крылья сняты и спрятаны за сараем. Лёгкий и дёрганый.', sandbag: 'Крылья, катафот, звонок. Каким мама купила.', brick: 'Школьный ранец на багажнике. Устойчивый, но в гору медленный.' },
+      hill: { arkadijas: ['Парк Аркадия', 'Вверх и вниз среди берёз и скамеек.'], meza: ['Межапарк', 'Долгая дорога по дюнам, среди сосен.'], bastejkalns: ['Бастионная горка', 'Коротко и извилисто. Отдышаться некогда.'] },
+      crew: { ilze: ['Илзе', 'Молния', 'Велосипед маленький, смелость большая. Идёт по внутренней.'], juris: ['Юрис', 'Профессор', 'Пересчитал зубья на всех звёздочках. Дважды.'], maris: ['Марис', 'Кирпич', 'Ездит с полным ранцем. Что внутри, не знает никто.'], peteris: ['Петерис', 'Маленький Петерис', 'Взял велосипед у брата. До педалей едва достаёт.'] },
+      which: 'Какая трасса?', space: '↑', ready: 'После старта держи {n}, чтобы крутить педали', go: 'Держи {n}, крути педали!', friend: 'Держи {n}, крути педали!', tired: 'Выдохся! Отпусти {n} и катись', surface: { brake: 'тормоз' },
+    },
+    ski: {
+      page: { sub: 'Зима 1986-го. Деревянные лыжи, бамбуковые палки, мазь из баночки.', drag: 'Потяни, чтобы повернуть лыжника', rope: 'ДЫХАНИЕ', feet: 'ПЛУГ', push: 'ШАГ', keys: 'держи <b>↑</b> беги &nbsp; <b>←</b><b>→</b> поворот<br><b>↓</b> тормози плугом<br><b>R</b> обратно на лыжню &nbsp; <b>Esc</b> пауза' },
+      tabs: ['Сборка', 'Краска', 'Гонщик', 'Двор', 'Трасса'], walking: 'Натираем лыжи мазью…', wheelbase: 'Длина лыж', bearings: 'Мазь', ballast: 'Крепления', runs: 'Как покатят', stats: ['Скольжение', 'Подъёмы', 'Поворот', 'Сцепление'],
+      wb: { short: '162 см', medium: '180 см', long: '198 см' }, wbHint: { short: 'Со школьного склада. В поворотах юркие, на прямой медленные.', medium: 'Подними руку: носки должны доставать до ладони.', long: 'Дедушкины. Катят и катят, но для поворота нужно место.' },
+      br: { small: 'Держащая', medium: 'На любую погоду', large: 'Парафин' }, brHint: { small: 'При толчке держит. Зайдёт на любую гору.', medium: 'Одна баночка на любой снег. Хороша во всём.', large: 'Вплавлен на кухонной плите. Катит чудесно, на подъёме отдаёт назад.' },
+      bl: { light: 'Ремешки', sandbag: 'Тросик', brick: 'Скобы' }, blHint: { light: 'Кожаные петли на любую обувь. Пятка свободна, поворот примерный.', sandbag: 'Тросик с пружиной вокруг пятки. Хорош во всём.', brick: 'Стальная скоба держит носок. В поворотах точно, в толчке жёстко.' },
+      hill: { arkadijas: ['Парк Аркадия', 'Вверх и вниз среди берёз в инее.'], meza: ['Межапарк', 'Долгая лыжня по дюнам, среди заснеженных сосен.'], bastejkalns: ['Бастионная горка', 'Коротко и извилисто. Отдышаться некогда.'] },
+      crew: { andris: ['Андрис', 'Железный Андрис', 'Чемпион школы на три километра. Часто об этом напоминает.'], ilze: ['Илзе', 'Молния', 'Лыжи короткие, смелость большая. Идёт по внутренней.'], juris: ['Юрис', 'Профессор', 'У него теория про мазь. Работает.'], maris: ['Марис', 'Кирпич', 'Кажется, никогда не устаёт. И никогда не поворачивает.'], peteris: ['Петерис', 'Маленький Петерис', 'Взял лыжи у брата. И ботинки тоже.'] },
+      which: 'Какая лыжня?', space: '↑', ready: 'После старта держи {n}, чтобы бежать', go: 'Держи {n}, беги!', friend: 'Держи {n}, беги!', tired: 'Выдохся! Отпусти {n} и катись', surface: { brake: 'плуг' },
+    },
     winter: {
       page: { sub: 'Зима 1986-го. Гнутая сталь, пять реек, кусок верёвки. Собери, покрась, держись!', drag: 'Потяни, чтобы повернуть санки', rope: 'НАКЛОН', keys: '<b>←</b><b>→</b> наклон и пятка в снег &nbsp; <b>↓</b> обе пятки<br><b>Пробел</b> толчок &nbsp; <b>R</b> обратно на дорожку &nbsp; <b>Esc</b> пауза', feet: 'ПЯТКИ', mum: 'Мама зовёт с балкона. Варежки насквозь мокрые. Ещё пять минут?', garage: 'Сарай' },
       walking: 'Тащим санки на горку…', wheelbase: 'Длина', bearings: 'Полозья', runs: 'Как поедут',
@@ -141,11 +204,13 @@ const saved = () => { try { return JSON.parse(localStorage.getItem(KEY)); } catc
 export let lang = typeof document === 'undefined' ? 'en' : choose([new URLSearchParams(location.search).get('lang'), saved(), ...(navigator.languages || [navigator.language])]);
 /** The words in the language now chosen. */
 export let W;
-let snow = false;
-/** The words of the season: in winter some are said otherwise, the lists of winter clothes in full. */
-const LISTS = ['top', 'hat', 'ribbon', 'br'], choice = () => { const all = WORDS[lang]; if (!snow) return all; const out = { ...all }; for (const [k, v] of Object.entries(all.winter)) out[k] = typeof v === 'object' && !LISTS.includes(k) ? { ...all[k], ...v } : v; return out; };
+let snow = false, ride = null;
+/** The words of the season and of the ride: in winter, on a bicycle and on skis some are said otherwise, the lists of what there is to choose from in full. */
+const LISTS = ['top', 'hat', 'ribbon', 'br', 'bl', 'wb'], over = (all, more) => { const out = { ...all }; for (const [k, v] of Object.entries(more)) out[k] = typeof v === 'object' && !Array.isArray(v) && !LISTS.includes(k) ? { ...all[k], ...v } : v; return out; };
+const choice = () => { let all = WORDS[lang]; if (snow) all = over(all, all.winter); return ride ? over(all, WORDS[lang][ride]) : all; };
 W = choice();
-export function setSnow(on) { snow = on; W = choice(); writePage(); }
+/** on: whether it is winter; what: 'bike' or 'ski', if it is one of those. */
+export function setSnow(on, what = null) { snow = on; ride = what; W = choice(); writePage(); }
 /** Puts n in the place kept for it. */
 export const put = (s, n) => s.replace('{n}', () => n);
 /** Writes the words of the page itself: every element with data-t. */
