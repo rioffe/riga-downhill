@@ -104,7 +104,7 @@ function swayPatch(s, tall, sway, leafy) {
 // Alpha-to-coverage edges; alpha is boosted with distance so far crowns stay full.
 const leafAlpha = '#include <map_fragment>\n vec2 lt = vMapUv * 1024.; float lod = max(0., .5 * log2(max(dot(dFdx(lt), dFdx(lt)), dot(dFdy(lt), dFdy(lt))))); diffuseColor.a *= 1. + min(lod, 4.) * .28;';
 
-function leafMaterial(tall, sway, a2c, frost) {
+function leafMaterial(tall, sway, a2c, frost, reach, much = .42) {
   const m = new THREE.MeshStandardMaterial({ map: leafAtlas(frost), vertexColors: true, roughness: 0.75, side: THREE.DoubleSide, alphaTest: frost ? 0.3 : 0.35, alphaToCoverage: a2c, envMapIntensity: frost ? 1.0 : 1.35 });
   m.onBeforeCompile = s => {
     swayPatch(s, tall, sway, true);
@@ -113,9 +113,9 @@ function leafMaterial(tall, sway, a2c, frost) {
       .replace('#include <normal_fragment_begin>', 'float faceDirection = 1.; vec3 normal = normalize(vNormal); vec3 nonPerturbedNormal = normal;')
       .replace('#include <lights_physical_pars_fragment>', '#include <lights_physical_pars_fragment>' + (frost ? FROST_LIGHT : LEAF_LIGHT))
       .replace('#include <opaque_fragment>', '#include <opaque_fragment>\n gl_FragColor.a = lcov;');
-    if (frost) { s.vertexShader = 'varying float vUpness;\n' + s.vertexShader.replace('#include <beginnormal_vertex>', '#include <beginnormal_vertex>\n vUpness = normal.y;'); s.fragmentShader = 'varying float vUpness;\n' + s.fragmentShader.replace('#include <color_fragment>', '#include <color_fragment>\n diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.84, .89, .97), smoothstep(.45, .95, vUpness) * .8);'); } // snow on what looks up
+    if (frost) { s.vertexShader = 'varying float vUpness;\n' + s.vertexShader.replace('#include <beginnormal_vertex>', '#include <beginnormal_vertex>\n vUpness = ' + (reach ? `.27 + ${much.toFixed(2)} * smoothstep(.35, 1.05, length(position.xz) / (${(reach * .9).toFixed(3)} * pow(max(0., 1. - position.y / ${tall.toFixed(1)}), .85) + .3)) + .1 * sin(position.x * 5. + position.y * 7.) * sin(position.z * 6. - position.y * 3.)` : 'normal.y') + ';'); s.fragmentShader = 'varying float vUpness;\n' + s.fragmentShader.replace('#include <color_fragment>', '#include <color_fragment>\n diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.84, .89, .97), smoothstep(.45, .95, vUpness) * .8);'); } // snow on what looks up; on a cone (reach: its longest bough) along the ends of the boughs, as much at the foot as at the top
   };
-  m.customProgramCacheKey = () => 'leaf' + !!frost;
+  m.customProgramCacheKey = () => 'leaf' + !!frost + (reach ? [reach, tall, much] : '');
   const depth = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, map: leafAtlas(frost), alphaTest: 0.4, side: THREE.DoubleSide });
   depth.onBeforeCompile = s => { swayPatch(s, tall, sway, true); s.fragmentShader = s.fragmentShader.replace('#include <map_fragment>', leafAlpha); };
   depth.customProgramCacheKey = () => 'leafdepth';
@@ -227,17 +227,41 @@ const LIBS = {}, GROWN = {};
 function library(a2c, frost) {
   const LIB = LIBS[!!frost] ||= {}, grown = (id, f) => GROWN[id] ||= f(); if (LIB.ready) return LIB; // the same trees in both seasons
   for (const [kind, seeds] of Object.entries({ birch: [1, 2, 3, 4], linden: [5, 6], pine: [7, 8, 9], spruce: [10, 11] })) {
-    const S = SPECIES[kind], [leaf, leafD] = leafMaterial(S.tall, S.sway, a2c, frost), [bark, barkD] = barkMaterial(kind, S.tall, S.sway, frost);
+    const S = SPECIES[kind], [leaf, leafD] = leafMaterial(S.tall, S.sway, a2c, frost, kind === 'spruce' ? 2.7 : 0), [bark, barkD] = barkMaterial(kind, S.tall, S.sway, frost);
     LIB[kind] = seeds.map(s => ({ ...grown(kind + s, () => growTree(kind, s)), leaf, leafD, barkM: bark, barkD }));
   }
   const [leaf, leafD] = leafMaterial(2, .06, a2c, frost); LIB.bush = [1, 2, 3].map(s => ({ ...grown('bush' + s, () => growBush(s)), leaf, leafD }));
   LIB.ready = true; return LIB;
 }
 
-/** One snowy spruce of its own, `high` metres tall, as meshes. */
-export function spruce(high) {
-  const t = library(true, true).spruce[0], one = (geo, mat, dep) => { const m = new THREE.InstancedMesh(geo, mat, 1); m.setMatrixAt(0, new THREE.Matrix4().makeScale(high / t.S.tall * 1.12, high / t.S.tall, high / t.S.tall * 1.12)); m.setColorAt(0, WHITE); m.customDepthMaterial = dep; m.castShadow = m.receiveShadow = true; m.frustumCulled = false; return m; };
-  return [one(t.near, t.leaf, t.leafD), one(t.bark, t.barkM, t.barkD)];
+/** Bends whatever hangs on a tree that stands at `at` with that tree, in the same wind. */
+export function swaying(m, at, tall, sway) {
+  const before = m.onBeforeCompile; m.onBeforeCompile = (s, q) => {
+    before.call(m, s, q); Object.assign(s.uniforms, U, { uFoot: { value: at }, uTall: { value: tall }, uSway: { value: sway } });
+    s.vertexShader = 'uniform vec3 uFoot; uniform float uTall, uSway;\n' + WIND + s.vertexShader.replace('#include <project_vertex>', `#include <project_vertex>
+      vec4 hung = vec4(transformed, 1.);
+      #ifdef USE_INSTANCING
+        hung = instanceMatrix * hung;
+      #endif
+      float hw = max(0., (modelMatrix * hung).y - uFoot.y) / uTall; vec2 hd = windAt(uFoot.xz) * hw * hw * uSway; mvPosition += viewMatrix * vec4(hd.x, 0., hd.y, 0.); gl_Position = projectionMatrix * mvPosition;`);
+  }; m.customProgramCacheKey = () => 'swaying' + before; return m;
+}
+
+/** The New Year's tree, `high` metres to its tip: a thick, even cone, its sprigs smaller the higher they grow, so that nothing stands round the star. radius(y) is how far its boughs reach. It sways as the others do. */
+export function newYearSpruce(high, at) {
+  const sway = SPECIES.spruce.sway * high / SPECIES.spruce.tall, foot = .42, wide = high * .27, r = mulberry32(1986), radius = y => wide * Math.pow(clamp((high - y) / (high - foot), 0, 1), .92) + .03, cards = [], bark = [], n = 560;
+  bark.push(tube([0, .25, .5, .75, 1].map(t => V(0, t * high, 0)), [.13, .1, .07, .04, .012], 10, [2, .45], () => [.85, .85, .82]));
+  for (let i = 0; i < n; i++) {
+    const y = foot + (high - foot - .06) * (1 - Math.pow(1 - (i + r()) / n, .62)), R = radius(y), L = R * (.93 + r() * .12), az = i * 2.39996 + r() * .5, size = Math.min(L, lerp(.13, .56, Math.sqrt(R / wide))), fall = .3 * R, on = q => V(Math.cos(az) * L * q, y + fall * (.45 - q * q * .8 + .35 * q * q * q), Math.sin(az) * L * q); // out, down, and up again at the tip
+    if (R > .25) bark.push(tube([0, .3, .6, .85].map(on), [.02, .015, .01, .004].map(w => w * (.4 + R / wide)), 4, [.5, .45], () => [.7, .65, .6], true));
+    const per = Math.max(2, Math.round(L / size * 2.1)); for (let k = 0; k < per; k++) { const q = lerp(.12, 1 - size * .9 / L, k / (per - 1)), at = on(Math.max(0, q)), a = az + (r() - .5) * lerp(1.9, .9, k / (per - 1)); cards.push({ p: at, dir: V(Math.cos(a), -.22 + r() * .2, Math.sin(a)), size: size * (.9 + r() * .2), cell: 3, keep: 0, ao: lerp(.4, 1.05, k / (per - 1)) }); }
+  }
+  const leaves = cardGeometry(cards, V(0, high * .4, 0), r), P = leaves.attributes.position, N = leaves.attributes.normal, v = V(); // lit as a cone, not as a ball
+  for (let i = 0; i < P.count; i++) { const d = Math.hypot(P.getX(i), P.getZ(i)) || 1; v.set(P.getX(i) / d + (r() - .5) * .5, .42 + (r() - .5) * .4, P.getZ(i) / d + (r() - .5) * .5).normalize(); N.setXYZ(i, v.x, v.y, v.z); }
+  const [leaf, leafD] = leafMaterial(high, sway, true, true, wide, .3), [wood, woodD] = barkMaterial('spruce', high, sway, true); // (each where it stands in the world: the wind is reckoned from there)
+  const one = (geo, mat, dep) => { const m = new THREE.InstancedMesh(geo, mat, 1); m.setMatrixAt(0, new THREE.Matrix4().makeTranslation(at.x, at.y, at.z)); m.setColorAt(0, WHITE); m.customDepthMaterial = dep; m.castShadow = m.receiveShadow = true; m.frustumCulled = false; return m; };
+  const dark = new THREE.Mesh(new THREE.ConeGeometry(wide * .56, high * .84, 18).translate(0, foot + .3 + high * .42, 0), new THREE.MeshStandardMaterial({ color: '#1c3322', emissive: '#1c2616', emissiveIntensity: .8, roughness: 1, envMapIntensity: .8 })); // the dark inside it, where you can't see through
+  return { parts: [one(leaves, leaf, leafD), one(mergeGeometries(bark), wood, woodD)], dark, radius, foot, hang: m => swaying(m, V(at.x, at.y, at.z), high, sway) };
 }
 
 /** Draws thousands of plants with three detail levels, re-sorted around the camera as it moves. */

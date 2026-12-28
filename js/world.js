@@ -4,7 +4,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { PATH_HALF, STEP, clamp, lerp, hash2, vnoise, mulberry32, profile, buildTrack, placeScenery, SUNK, SIZE } from './sim.js';
 import { tex, canvasTex, pbr } from './assets.js';
 import { U, NOISE, makeSky, skyEnvironment, makeWinterSky, winterEnvironment, SKY_SUN_ANGLE, quality } from './render.js';
-import { PlantField, GrassField, GRASS_TINT, spruce } from './foliage.js';
+import { PlantField, GrassField, GRASS_TINT, newYearSpruce } from './foliage.js';
 import { materials, mesh, rbox, cyl, makeKid, plant as setDown } from './kart.js';
 import { people, isGirl } from './driver.js';
 import { motes, snowfall } from './fx.js';
@@ -243,7 +243,7 @@ export function getWorld(hill) {
   }
   if (cold) { // no kvass now: the New Year's tree stands there, and the children have been building
     const spot_ = (s, d) => { const i = Math.round(s / STEP), x = T.px[i] + T.sx[i] * d, z = T.pz[i] + T.sz[i] * d; return { x, z, y: floor(x, z, i) - .04, ry: T.headingAt(i) + Math.PI }; };
-    const at_ = spot_(T.finishS + 9, -8.2); W_tree = newYearTree(scene, at_, 6.4, spruce(6.4)); snowman(scene, { ...spot_(T.finishS + 6, 7.4), ry: spot_(T.finishS + 6, 7.4).ry - .5 }, 0); snowman(scene, { ...spot_(T.pre + 10, -6.9), ry: spot_(T.pre + 10, -6.9).ry + .5 }, 1);
+    const at_ = spot_(T.finishS + 9, -8.2); W_tree = newYearTree(scene, at_, 6.4, newYearSpruce(6.4, at_)); snowman(scene, { ...spot_(T.finishS + 6, 7.4), ry: spot_(T.finishS + 6, 7.4).ry - .5 }, 0); snowman(scene, { ...spot_(T.pre + 10, -6.9), ry: spot_(T.pre + 10, -6.9).ry + .5 }, 1);
     const mid = T.pre + hill.length * .5 + 7; snowman(scene, { ...spot_(mid, 6.7), ry: spot_(mid, 6.7).ry - .7 }, 2);
   }
   if (!cold) { // a yellow kvass barrel by the finish

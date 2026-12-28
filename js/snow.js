@@ -1,7 +1,7 @@
 // What winter does to a park: the snow on the ground and on everything that stands about, snowmen, and the New Year's tree by the finish.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { mulberry32 } from './sim.js';
+import { mulberry32, lerp } from './sim.js';
 import { tex, canvasTex } from './assets.js';
 import { U, NOISE } from './render.js';
 import { materials, mesh } from './kart.js';
@@ -63,19 +63,19 @@ export function snowman(scene, at, k = 0) {
   return g;
 }
 
-/** The New Year's tree: a spruce hung with straw stars, glass balls, a string of lights and a red star. tree: {geo, material} parts of a spruce. */
-export function newYearTree(scene, at, high, parts) {
-  const g = new THREE.Group(); g.position.set(at.x, at.y, at.z); scene.add(g); const r = mulberry32(86), wide = y => (1 - y) * .3 * high * .62 + .1;
-  for (const o of parts) g.add(o);
-  const on = (t, turns, out) => { const a = t * turns * 2 * Math.PI, R = wide(t) * out; return V(Math.sin(a) * R, .16 * high + t * high * .8, Math.cos(a) * R); };
+/** The New Year's tree: a spruce hung with straw stars, glass balls, a string of lights and a red star. It all hangs on the tips of the boughs. tree: from newYearSpruce. */
+export function newYearTree(scene, at, high, { parts, dark, radius, foot, hang }) {
+  const g = new THREE.Group(); g.position.set(at.x, at.y, at.z); scene.add(g); const r = mulberry32(86);
+  for (const o of parts) scene.add(o); hang(dark.material); g.add(dark);
+  const on = (u, turns, out) => { const t = 1 - Math.sqrt(1 - u * .985), a = t * turns * 2 * Math.PI, y = lerp(foot + .3, high - .12, t), R = radius(y) * out; return V(Math.sin(a) * R, y, Math.cos(a) * R); }; // u: along the string, evenly
   // lights, warm and coloured, that take turns
   const n = 230, cols = ['#ffb347', '#ff5a3c', '#ffd27a', '#58a6ff', '#6fdc7a'].map(c => new THREE.Color(c)), bulbs = new THREE.InstancedMesh(new THREE.SphereGeometry(.034, 10, 8), new THREE.MeshBasicMaterial({ fog: false }), n), m4 = new THREE.Matrix4(), wire = [];
-  bulbs.material.onBeforeCompile = s => { Object.assign(s.uniforms, U); s.vertexShader = 'uniform float uTime; varying float vB;\n' + s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vB = .55 + .45 * sin(uTime * 2.2 + float(gl_InstanceID) * 1.7);'); s.fragmentShader = 'varying float vB;\n' + s.fragmentShader.replace('#include <color_fragment>', '#include <color_fragment>\n diffuseColor.rgb *= vB * 6.5;'); };
-  for (let i = 0; i < n; i++) { const p = on(i / n, 9, 1.02); bulbs.setMatrixAt(i, m4.makeTranslation(p.x, p.y, p.z)); bulbs.setColorAt(i, cols[i % 5]); wire.push(p); } g.add(bulbs); mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(wire), 700, .007, 4), new THREE.MeshStandardMaterial({ color: '#1d2b20', roughness: .8 }), 0, 0, 0, g).castShadow = false;
+  bulbs.material.onBeforeCompile = s => { Object.assign(s.uniforms, U); s.vertexShader = 'varying float vB;\n' + s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vB = .55 + .45 * sin(uTime * 2.2 + float(gl_InstanceID) * 1.7);'); s.fragmentShader = 'varying float vB;\n' + s.fragmentShader.replace('#include <color_fragment>', '#include <color_fragment>\n diffuseColor.rgb *= vB * 6.5;'); }; hang(bulbs.material);
+  for (let i = 0; i < n; i++) { const p = on(i / n, 9, 1.02); bulbs.setMatrixAt(i, m4.makeTranslation(p.x, p.y, p.z)); bulbs.setColorAt(i, cols[i % 5]); wire.push(p); } g.add(bulbs); mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(wire), 700, .007, 4), hang(new THREE.MeshStandardMaterial({ color: '#1d2b20', roughness: .8 })), 0, 0, 0, g).castShadow = false;
   // glass balls, and stars plaited of straw
-  const glass = ['#c8102e', '#d8a22a', '#1f5fbf', '#b8c4cf'].map(c => new THREE.MeshPhysicalMaterial({ color: c, metalness: .75, roughness: .12, clearcoat: 1, envMapIntensity: 1.6 })), straw = new THREE.MeshStandardMaterial({ color: '#e3bd62', roughness: .7, side: THREE.DoubleSide });
+  const glass = ['#c8102e', '#d8a22a', '#1f5fbf', '#b8c4cf'].map(c => hang(new THREE.MeshPhysicalMaterial({ color: c, metalness: .75, roughness: .12, clearcoat: 1, envMapIntensity: 1.6 }))), straw = hang(new THREE.MeshStandardMaterial({ color: '#e3bd62', roughness: .7, side: THREE.DoubleSide }));
   for (let i = 0; i < 64; i++) { const t = (i + r()) / 66, p = on(t, 13.3, 1.0); mesh(new THREE.SphereGeometry(.062 + r() * .035, 18, 14), glass[i % 4], p.x, p.y - .1, p.z, g); }
   const sg = mergeGeometries([0, 1, 2, 3].flatMap(k => [-.02, 0, .02].map(d => new THREE.CylinderGeometry(.006, .006, .36, 5).translate(d, 0, 0).rotateZ(k * Math.PI / 4)))); for (let i = 0; i < 30; i++) { const t = (i + r() * .6) / 32, p = on(t, 7.7, 1.09), o = mesh(sg, straw, p.x, p.y, p.z, g); o.rotation.y = Math.atan2(p.x, p.z); }
-  const s = new THREE.Shape(); for (let i = 0; i < 10; i++) { const a = i / 10 * 2 * Math.PI, q = i % 2 ? .13 : .32; s[i ? 'lineTo' : 'moveTo'](Math.sin(a) * q, Math.cos(a) * q); } s.closePath(); const top = mesh(new THREE.ExtrudeGeometry(s, { depth: .05, bevelEnabled: true, bevelSize: .015, bevelThickness: .03, bevelSegments: 2 }), new THREE.MeshStandardMaterial({ color: '#d11a2a', emissive: '#ff2a1c', emissiveIntensity: 1.6, roughness: .3 }), 0, high * .985, -.03, g); top.rotation.y = at.ry || 0;
+  const s = new THREE.Shape(); for (let i = 0; i < 10; i++) { const a = i / 10 * 2 * Math.PI, q = i % 2 ? .13 : .32; s[i ? 'lineTo' : 'moveTo'](Math.sin(a) * q, Math.cos(a) * q); } s.closePath(); const top = mesh(new THREE.ExtrudeGeometry(s, { depth: .05, bevelEnabled: true, bevelSize: .015, bevelThickness: .03, bevelSegments: 2 }), hang(new THREE.MeshStandardMaterial({ color: '#d11a2a', emissive: '#ff2a1c', emissiveIntensity: 1.6, roughness: .3 })), 0, high + .2, -.03, g); top.rotation.y = at.ry || 0;
   const glow = new THREE.PointLight('#ffb765', 9, 11, 1.6); glow.position.set(0, high * .3, 0); g.add(glow); g.userData = { bulbs, top }; return g;
 }

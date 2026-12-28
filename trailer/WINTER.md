@@ -11,6 +11,7 @@ Made like the summer film (`SCRIPT.md`), with the same tools:
 ```
 python3 trailer/make_trailer.py --film winter              # -> trailer/work/winter/riga-downhill-winter-trailer-en.mp4
 python3 trailer/make_trailer.py --film winter --stills     # only look at the shots
+python3 trailer/make_trailer.py --film winter --size portrait    # 1080x1920, for phones; --size ultrawide for 2580x1080 (2.39:1)
 ```
 
 The shots are in `film/winter.js`, the words in `film/cards-winter.js`, and the music and sounds in `score_winter.py`.
