@@ -8,6 +8,8 @@ import { clone } from 'three/addons/utils/SkeletonUtils.js';
 import { press } from './hats.js';
 import { wear, twoBraids, iron, undercoat, setLegs, hasLegs, TOPS } from './clothes.js';
 import { COATS, mittens } from './winter.js';
+import { PEOPLE, reface } from './faces.js';
+import { expressive } from './expressions.js';
 
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z), Q = () => new THREE.Quaternion();
 const PALM_ = .065, SOLE_ = .058; // how far the grip sits past the wrist, and the foot target past the ankle
@@ -25,38 +27,40 @@ const GIRLS = new Set(['kid-girl', 'ilze', 'inga', 'liga', 'dace']);
 /** For the bones whose name matches: how wide, how deep and (limbs) how thick what hangs on them becomes, or the size of the whole. */
 const SLIGHT = [[/^Hips$/, { x: .86, z: .86 }], [/^Spine$/, { x: .8, z: .82 }], [/^Spine1$/, { x: .77, z: .82 }], [/^Spine2$/, { x: .76, z: .84 }], [/^Neck$/, { x: .86, z: .9 }], [/Shoulder$/, { thick: .8 }], [/ForeArm$/, { thick: .8 }], [/Arm$/, { thick: .73 }], [/Hand/, { all: .9 }], [/UpLeg$/, { thick: .83 }], [/Leg$/, { thick: .83 }], [/Foot|Toe/, { x: .92, z: .97 }]];
 const NARROW = { Arm: .75, UpLeg: .9 }; // how far out the shoulders and hips are
-function slighter(scene) {
+function slighter(scene, me = {}) { // me: one of PEOPLE, with a height and build of her own
+  const tall = me.size || 1, big = me.head || 1, torso = me.torso || 1, limbs = me.limbs || 1, out = { Arm: NARROW.Arm * (me.shoulders || 1), UpLeg: NARROW.UpLeg * (me.hips || 1) };
   scene.updateMatrixWorld(true); const info = shape(scene) || {}, girth = info.girth || 1, soft = f => Math.min(1, f / girth), bones = new Set(), meshes = [], M = new THREE.Matrix4(), one = V(1, 1, 1);
   scene.traverse(o => { if (o.isSkinnedMesh) { meshes.push(o); for (const b of o.skeleton.bones) bones.add(b); } });
   const J = new Map(), how = b => SLIGHT.find(([re]) => re.test(b.name))?.[1];
   const visit = (o, up) => { // parents first: where each joint was, and where it goes
     let j = up; if (bones.has(o)) {
-      const was = o.getWorldPosition(V()), to = was.clone(), q = o.getWorldQuaternion(Q());
-      if (up) { to.sub(up.was); const n = /^(Left|Right)(Arm|UpLeg)$/.exec(o.name); if (n) to.x *= NARROW[n[2]]; else if (/Hand./.test(o.name)) to.multiplyScalar(.9); to.add(up.to); }
-      j = { was, to, q, how: how(o) }; J.set(o, j);
+      const was = o.getWorldPosition(V()), to = was.clone().multiplyScalar(tall), q = o.getWorldQuaternion(Q());
+      if (up) { to.copy(was).sub(up.was).multiplyScalar(tall); const n = /^(Left|Right)(Arm|UpLeg)$/.exec(o.name); if (n) to.x *= out[n[2]]; else if (/Hand./.test(o.name)) to.multiplyScalar(.9); to.add(up.to); }
+      j = { was, to, q, how: o.name === 'Head' ? { all: big } : how(o) }; J.set(o, j);
     }
     for (const c of o.children) visit(c, j);
   };
   visit(scene, null);
   for (const [b, j] of J) { const c = b.children.find(c => J.has(c) && /ForeArm$|Hand$|Arm$|Leg$|Foot$/.test(c.name)); if (j.how?.thick && c) { j.axis = J.get(c).was.clone().sub(j.was); j.len = J.get(c).to.clone().sub(j.to).length() / j.axis.length(); j.axis.normalize(); j.turn = Q().setFromUnitVectors(j.axis, J.get(c).to.clone().sub(j.to).normalize()); } }
-  const v = V(), d = V(), a = V(), sum = V(), U = new THREE.Matrix4(), back = new THREE.Matrix4();
+  const v = V(), d = V(), a = V(), sum = V(), back = new THREE.Matrix4(), stored = new Map(); // (the parts share a skeleton: its bones are set once)
+  for (const { skeleton: k } of meshes) if (!stored.has(k)) stored.set(k, new THREE.Matrix4().multiplyMatrices(k.bones[0].matrixWorld, k.boneInverses[0]));
   for (const m of meshes) {
-    const B = m.skeleton.bones, js = B.map(b => J.get(b)), { position: p, skinIndex: I, skinWeight: G } = m.geometry.attributes; U.multiplyMatrices(B[0].matrixWorld, m.skeleton.boneInverses[0]); back.copy(U).invert(); // the stored vertices, in metres
-    const still = js.map(j => !j.how && j.was.distanceTo(j.to) < 1e-6);
+    const B = m.skeleton.bones, js = B.map(b => J.get(b)), { position: p, skinIndex: I, skinWeight: G } = m.geometry.attributes, U = stored.get(m.skeleton); back.copy(U).invert(); // the stored vertices, in metres
+    const still = js.map(j => (!j.how || j.how.all === 1) && tall === 1 && j.was.distanceTo(j.to) < 1e-6);
     for (let i = 0; i < p.count; i++) {
       let w = 0, moved = false; for (let c = 0; c < 4; c++) { const g = G.getComponent(i, c); w += g; if (g > 0 && !still[I.getComponent(i, c)]) moved = true; } if (!moved) continue;
       v.fromBufferAttribute(p, i).applyMatrix4(U); sum.set(0, 0, 0);
       for (let c = 0; c < 4; c++) {
-        const g = G.getComponent(i, c) / w; if (!g) continue; const j = js[I.getComponent(i, c)], h = j.how; d.subVectors(v, j.was);
-        if (h?.all) d.multiplyScalar(h.all); else if (h?.x) { d.x *= soft(h.x); d.z *= soft(h.z); } else if (j.axis) { const l = d.dot(j.axis); a.copy(j.axis).multiplyScalar(l); d.sub(a).multiplyScalar(soft(h.thick)).addScaledVector(j.axis, l * j.len).applyQuaternion(j.turn); }
+        const g = G.getComponent(i, c) / w; if (!g) continue; const j = js[I.getComponent(i, c)], h = j.how; d.subVectors(v, j.was).multiplyScalar(j.axis ? 1 : tall);
+        if (h?.all) d.multiplyScalar(h.all); else if (h?.x) { d.x *= soft(h.x) * torso; d.z *= soft(h.z) * torso; } else if (j.axis) { const l = d.dot(j.axis); a.copy(j.axis).multiplyScalar(l); d.sub(a).multiplyScalar(soft(h.thick) * limbs * tall).addScaledVector(j.axis, l * j.len).applyQuaternion(j.turn); }
         sum.addScaledVector(d.add(j.to), g);
       }
       sum.applyMatrix4(back); p.setXYZ(i, sum.x, sum.y, sum.z);
     }
-    m.skeleton.boneInverses = m.skeleton.boneInverses.map((_, i) => M.compose(js[i].to, js[i].q, one).invert().clone().multiply(U));
   }
-  for (const [b, j] of J) { const up = J.get(b.parent); if (up) b.position.copy(j.to).sub(up.to).applyQuaternion(up.q.clone().invert()); }
-  scene.traverse(o => { if (o.userData.size) o.userData = { ...o.userData, girth: girth * soft(.84), hand: .9 }; }); scene.updateMatrixWorld(true);
+  for (const [k, U] of stored) k.boneInverses = k.bones.map(b => M.compose(J.get(b).to, J.get(b).q, one).invert().clone().multiply(U));
+  for (const [b, j] of J) { const up = J.get(b.parent); if (up) b.position.copy(j.to).sub(up.to).applyQuaternion(up.q.clone().invert()); else b.position.copy(b.parent.worldToLocal(j.to.clone())); }
+  scene.traverse(o => { if (o.userData.size) o.userData = { ...o.userData, size: info.size * tall, head: info.head * big, girth: girth * soft(.84) * torso, hand: .9, torso, limbs }; }); scene.updateMatrixWorld(true);
 }
 
 /** Whether a look is a girl's: the models have their own say. */
@@ -70,7 +74,7 @@ export const hasDriver = look => sources.has(keyOf(look));
 export let castReady = Promise.resolve();
 export async function loadDriver() {
   const url = f => new URL('../assets/' + f, import.meta.url).href, loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
-  const load = (key, f) => loader.loadAsync(url(f)).then(g => { if (GIRLS.has(key.replace('-lite', ''))) slighter(g.scene); const tee = g.scene.getObjectByName('tee'); if (tee) iron(tee, shape(g.scene)?.unit || 1); sources.set(key, g.scene); return true; }, () => { console.info(`No assets/${f}, using a modelled kid.`); return false; });
+  const load = (key, f) => loader.loadAsync(url(f)).then(g => { const who = key.replace('-lite', ''), me = PEOPLE[who]; if (me) reface(g.scene, me, shape(g.scene)); if (GIRLS.has(who)) slighter(g.scene, me); const tee = g.scene.getObjectByName('tee'); if (tee) iron(tee, shape(g.scene)?.unit || 1); sources.set(key, g.scene); return true; }, () => { console.info(`No assets/${f}, using a modelled kid.`); return false; });
   const cast = () => fetch(url('people/index.json')).then(r => r.ok ? r.json() : []).catch(() => []).then(async ids => {
     const ok = await Promise.all(ids.map(async id => (await Promise.all([load(id, `people/${id}.glb`), load(id + '-lite', `people/${id}-lite.glb`)])).every(Boolean))); people = ids.filter((_, i) => ok[i]);
   });
@@ -130,8 +134,10 @@ function borrow(key, model) {
     const from = [...sources.keys()].filter(k => !k.startsWith('hair-') && GIRLS.has(k.replace('-lite', '')) === girl && k !== 'kid' && k !== 'kid-girl' && full(sources.get(k))).sort((a, b) => odd(a) - odd(b))[0], jeans = sources.get(key).getObjectByName('jeans');
     for (const k of [from, key]) sources.get(k)?.updateMatrixWorld(true);
     lent.set(key, !from || !jeans ? null : ['knit', 'knitSleeves'].map(n => {
+      const lender = shape(sources.get(from)) || {}, T = (me.torso || 1) / (lender.torso || 1), L = (me.limbs || 1) / (lender.limbs || 1); // let out, or taken in, for how thick each of them is
+      const stout = b => { const p = b.getWorldPosition(V()), S = new THREE.Matrix4(); if (/^(Hips|Spine)/.test(b.name)) S.makeScale(T, 1, T); else if (/Shoulder$|Arm$|Leg$/.test(b.name)) { const c = b.children.find(q => q.isBone), a = c ? c.getWorldPosition(V()).sub(p).normalize() : V(0, 1, 0), k = 1 - L; S.set(L + k * a.x * a.x, k * a.x * a.y, k * a.x * a.z, 0, k * a.x * a.y, L + k * a.y * a.y, k * a.y * a.z, 0, k * a.x * a.z, k * a.y * a.z, L + k * a.z * a.z, 0, 0, 0, 0, 1); } return new THREE.Matrix4().makeTranslation(p.x, p.y, p.z).multiply(S).multiply(new THREE.Matrix4().makeTranslation(-p.x, -p.y, -p.z)); };
       const src = sources.get(from).getObjectByName(n), A = src.skeleton.bones, by = Object.fromEntries(jeans.skeleton.bones.map((b, i) => [b.name, i])), size = (me.size || 1) / (shape(sources.get(from))?.size || 1), put = b => new THREE.Matrix4().compose(b.getWorldPosition(V()), b.getWorldQuaternion(Q()), V(1, 1, 1));
-      const metres = (o, m = new THREE.Matrix4()) => m.multiplyMatrices(o.skeleton.bones[0].matrixWorld, o.skeleton.boneInverses[0]), back = metres(jeans).invert(), M = A.map(b => put(jeans.skeleton.bones[by[b.name]]).multiply(new THREE.Matrix4().makeScale(size, size, size)).multiply(put(b).invert()).multiply(metres(src)).premultiply(back));
+      const metres = (o, m = new THREE.Matrix4()) => m.multiplyMatrices(o.skeleton.bones[0].matrixWorld, o.skeleton.boneInverses[0]), back = metres(jeans).invert(), M = A.map(b => stout(jeans.skeleton.bones[by[b.name]]).multiply(put(jeans.skeleton.bones[by[b.name]])).multiply(new THREE.Matrix4().makeScale(size, size, size)).multiply(put(b).invert()).multiply(metres(src)).premultiply(back));
       const g = src.geometry.clone(), P = src.geometry.attributes.position, I = g.attributes.skinIndex, W = g.attributes.skinWeight, out = new Float32Array(P.count * 3), idx = new Uint16Array(P.count * 4), v = V(), sum = V();
       for (let i = 0; i < P.count; i++) { sum.set(0, 0, 0); let w = 0; for (let c = 0; c < 4; c++) { const j = I.getComponent(i, c), k = W.getComponent(i, c); idx[i * 4 + c] = by[A[j].name]; if (k) { sum.addScaledVector(v.fromBufferAttribute(P, i).applyMatrix4(M[j]), k); w += k; } } sum.divideScalar(w || 1).toArray(out, i * 3); }
       g.setAttribute('position', new THREE.BufferAttribute(out, 3)); g.setAttribute('skinIndex', new THREE.BufferAttribute(idx, 4)); return [n, g];
@@ -147,6 +153,7 @@ function borrow(key, model) {
 export function makeDriver(look, mats, dress) {
   const key = keyOf(look), source = sources.get(key); let hairKey = key; if (!source) return null;
   const build = buildOf(look), PALM = PALM_ * build.size * (build.hand || 1), SOLE = SOLE_ * build.size, hs = build.size * build.head;
+  const act = look.acts && expressive(source, PEOPLE[key.replace('-lite', '')], build); // (before the copy is made)
   const group = new THREE.Group(), model = clone(source), B = {}, rest = {}, at = {}, own = []; group.add(model); model.updateMatrixWorld(true);
   model.traverse(o => { if (o.isBone || /^(Hips|Spine|Head|Neck)/.test(o.name)) { B[o.name] = o; rest[o.name] = o.getWorldQuaternion(Q()); at[o.name] = o.getWorldPosition(V()); } });
   const hips = at.Hips.clone(); const lift = look.stands ? hips.y - .79 : 0; model.position.sub(hips).y += lift; // origin at the hips, like the modelled kid; on their feet, taller ones have higher hips
@@ -157,7 +164,7 @@ export function makeDriver(look, mats, dress) {
     const hair = new THREE.SkinnedMesh(wig.geometry, wig.material.clone()), colour = new THREE.Color(look.hair || '#6b4423'); own.push(hair.material); hair.name = 'hair';
     hair.material.color.copy(colour).multiplyScalar(1 / grey); hair.position.copy(wig.position); hair.quaternion.copy(wig.quaternion); hair.scale.copy(wig.scale); skin.parent.add(hair);
     hair.bind(new THREE.Skeleton(wig.skeleton.bones.map(b => B[b.name]), wig.skeleton.boneInverses), wig.bindMatrix);
-    skin.geometry = scalped(key + cut, skin.geometry, wig.geometry, at.Head, colour, build.unit); own.push(skin.geometry); skin.material = skin.material.clone(); skin.material.vertexColors = true; own.push(skin.material);
+    skin.geometry = scalped(key + cut, skin.geometry, wig.geometry, at.Head, colour, build.unit); own.push(skin.geometry); const { onBeforeCompile, customProgramCacheKey } = skin.material; skin.material = Object.assign(skin.material.clone(), { onBeforeCompile, customProgramCacheKey }); skin.material.vertexColors = true; own.push(skin.material);
     hairKey = cut;
     const coat = undercoat(key, cut, skin, wig.geometry, skull, build.unit); coat.material.color.copy(colour); own.push(coat.material); skin.parent.add(coat);
   }
@@ -225,6 +232,6 @@ export function makeDriver(look, mats, dress) {
     }
     worn?.drape?.(group);
   }
-  pose.c = V();
-  return { group, pose, legs, head, seated: true, wind: worn?.wind,  dispose() { model.traverse(o => o.skeleton?.dispose()); for (const x of own) x.dispose(); } };
+  pose.c = V(); const mood = act ? act(model) : null;
+  return { group, pose, legs, mood, head, seated: true, wind: worn?.wind,  dispose() { model.traverse(o => o.skeleton?.dispose()); for (const x of own) x.dispose(); } };
 }

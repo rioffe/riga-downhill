@@ -1,4 +1,5 @@
-Characters in assets/kid.glb, assets/kid-girl.glb, assets/legs.glb and assets/people/
+Characters in assets/kid.glb, assets/kid-girl.glb, assets/legs.glb, assets/expressions.bin
+and assets/people/
 
 These were made with Humanoit and contain Licensed Technology of Epic Games, Inc.
 They are NOT covered by this repository's MIT licence. They are included only as

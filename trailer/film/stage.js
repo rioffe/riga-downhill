@@ -6,6 +6,7 @@ import { loadAssets } from '../../js/assets.js';
 import { quality, resize, renderFrame, U } from '../../js/render.js';
 import { makeKart, makeKid, FRIENDS, pushStance, settle, plant } from '../../js/kart.js';
 import { loadDriver } from '../../js/driver.js';
+import { loadExpressions } from '../../js/expressions.js';
 import { getWorld } from '../../js/world.js';
 import { makeGarage } from '../../js/garage.js';
 import { Particles } from '../../js/fx.js';
@@ -22,7 +23,7 @@ export const mix = (a, b, t) => a.clone().lerp(b, t);
 export const seed = n => { Math.random = mulberry32(n); };
 
 export async function loadGame() {
-  seed(1); await Promise.all([loadAssets(), loadDriver()]);
+  seed(1); await Promise.all([loadAssets(), loadDriver(), loadExpressions()]);
   // (the module's own `castReady` is replaced when the player's model is in, so read it now, not at import)
   await (await import('../../js/driver.js')).castReady;
   quality.set('high'); quality.q.dpr = 8; resize(); // (the game stops at 1.75; the film is drawn as large as it is asked for)
@@ -68,11 +69,26 @@ export function hill(id, light = {}, winter = false) {
 // ---------------------------------------------------------------- sparks and dust
 export const fx = new Particles(), trails = new Trails(); // (and what the runners of sleds leave)
 
+// ---------------------------------------------------------------- faces
+/** What can be read on a face, as amounts of the shapes in js/expressions.js. */
+export const FEEL = {
+  calm: { smile: .12 }, grin: { smile: .62, cheeks: .4 }, sly: { smileL: .75, smileR: .25, squint: .35, browR: .4 }, joy: { smile: .75, jaw: .24, cheeks: .55, upper: .16 }, shout: { smile: .5, jaw: .55, cheeks: .5, upper: .2, browIn: .25, browL: .3, browR: .3 },
+  keen: { browDown: .6, squint: .35, press: .45 }, effort: { browDown: .8, squint: .5, sneer: .45, stretch: .45, lower: .4, jaw: .07 }, cross: { browDown: .75, sad: .6, press: .2 }, awe: { browIn: .55, browL: .5, browR: .5, wide: .45, jaw: .2, up: .25 }, start: { browIn: .5, browL: .7, browR: .7, wide: .7, jaw: .26, funnel: .15 },
+};
+/** From one feeling to another. */
+export const between = (a, b, q) => { const r = {}; for (const k in a) r[k] = a[k] * (1 - q); for (const k in b) r[k] = (r[k] || 0) + b[k] * q; return r; };
+const lid = u => u < 0 || u > .24 ? 0 : u < .08 ? ease(u / .08) : 1 - ease((u - .1) / .14); // shut quickly, open slower
+/** k.feel(t): the feeling, in a shot; k.blinks: when the eyes shut, otherwise every few seconds, each in their own time; the eyes also wander a little. */
+function live(k, doll, t) {
+  if (!doll.mood) return; const m = { ...(k.feel ? k.feel(t) : FEEL.calm) }, n = (k.look.seed || k.look.num || 1) * 1.618, every = 2.3 + n % 1.3, w = vnoise(Math.floor(t * 1.4 + n) * 7.3 + n, 6) - .5;
+  m.blink = Math.max(m.blink || 0, k.blinks ? Math.max(...k.blinks.map(b => lid(t - b))) : lid((((t + n) % every) + every) % every)); if (w > 0) m.left = (m.left || 0) + w * .35; else m.right = (m.right || 0) - w * .35; doll.mood(m);
+}
+
 // ---------------------------------------------------------------- karts on rails
 const carts = new Map();
 /** One kart and rider; built once per look and used again by later shots. */
 export function kart(look, tag = '') {
-  const key = JSON.stringify(look) + tag; if (!carts.has(key)) { seed(look.num || 5); carts.set(key, makeKart(look)); }
+  const key = JSON.stringify(look) + tag; if (!carts.has(key)) { seed(look.num || 5); carts.set(key, makeKart({ ...look, acts: true })); }
   const k = carts.get(key); k.group.visible = true; k.group.position.set(0, 0, 0); k.group.rotation.set(0, 0, 0); k.kid.group.visible = true; k.group.traverse(o => { if (o.userData.hid) { o.visible = true; o.userData.hid = false; } });
   return { m: k, look, L: look.sled ? kartStats(look).L : { short: .95, medium: 1.15, long: 1.4 }[look.wb], r: look.sled ? kartStats(look).wheelR : { small: .07, medium: .09, large: .115 }[look.br], spin: 0, speed: 0, act: null, hold: null, dust: 1 };
 }
@@ -92,7 +108,7 @@ export function drive(H, k, t, dt) {
   const wob = (vnoise(t * 3.1 + (k.look.num || 0) * 9, 4) - .5) * .05 * Math.min(1, speed / 8);
   k.del = R.del ?? clamp(-Math.atan(bend * L * 1.35) + wob, -.42, .42);
   k.m.update(k.del, k.spin, { dt: dt * (R.quick || 1), t: t + (k.look.num || 0), speed, steer: R.steer, brake: !!R.brake, act: P => k.act?.(P, t), hold: k.hold });
-  q.updateMatrixWorld(true); // whichever wheel is lowest stands on the road
+  live(k, k.m.kid, t); q.updateMatrixWorld(true); // whichever wheel is lowest stands on the road
   const gap = settle(q, k.m.wheels, k.r, g);
   if (!R.roll) { const l = k.m.wheels.map(w => { const c = w.getWorldPosition(V()); return c.y - k.r - H.floor(c.x, c.z, R.s); }); gaps.push(['wheel', Math.min(...l), Math.max(...l), gap, k.m.wheels.map(w => { const c = w.getWorldPosition(V()); return T.sample(c.x, c.z, Math.round(R.s / STEP), {}).d; }).concat(l.map(v => v * 1000), q.rotation.z)]); } if (dt > 0) (k.look.sled ? spray : kick)(H, k, dt, R.slide || 0);
 }
@@ -131,7 +147,7 @@ export function pushOff(H, k, f, t, o) {
   const P = k.stance ||= pushStance(k.m.grab), y = k.yaw, z = P.z - (o.back || 0), p = k.m.group.position, x = p.x + Math.sin(y) * z + Math.cos(y) * P.x, w = p.z + Math.cos(y) * z - Math.sin(y) * P.x;
   stride(f, t, { x, y: H.floor(x, w, k.s), z: w, yaw: y, push: 1, stance: P, hands: k.m.grab.hands.map(h => k.m.group.localToWorld(h.clone())), ...o });
 }
-export function kid(look, tag = '') { const key = JSON.stringify(look) + tag; if (!kids.has(key)) { seed(look.seed || 5); kids.set(key, makeKid({ ...look, stands: true })); } const k = kids.get(key); k.group.visible = true; return { m: k, look }; }
+export function kid(look, tag = '') { const key = JSON.stringify(look) + tag; if (!kids.has(key)) { seed(look.seed || 5); kids.set(key, makeKid({ ...look, stands: true, acts: true })); } const k = kids.get(key); k.group.visible = true; return { m: k, look }; }
 /**
  * One moment of standing, walking or running. o: {x, y, z, yaw, v, step (seconds a step takes), t0 (when the left foot lands), push, lean, look, handL, handR}
  * joinL, joinR: a point in the world that hand is at, as when somebody else holds it; jump: a moment of leap().
@@ -141,6 +157,7 @@ const FP = { handL: V(), handR: V(), footL: V(), footR: V(), toe: V(0, 0, 1), kn
 /** For checking: how far off the ground the last wheels and shoes were set down. */ export const gaps = [];
 let here = null; /** The hill the kids walk on. */ export const walkOn = H => { here = H; };
 export function stride(k, t, o) {
+  live(k, k.m, t);
   const v = o.v || 0, step = o.step || .5, ph = Math.PI * ((t - (o.t0 || 0)) / step + .5), go = Math.min(1, v / .8), run = clamp((v - 1.2) / 1.6, 0, 1), push = o.push || 0, P = o.stance, reach = lerp(Math.min(.46, v * step / 2), Math.min(P?.reach ?? 0, v * step / 2), push);
   const sw = Math.sin(ph), cw = Math.cos(ph), bob = (run ? Math.abs(sw) * .05 * run : -Math.abs(sw) * .018 * go), hipY = lerp(.79 - .012 * go, P?.hipY ?? 0, push), idle = push * (1 - go) * (P?.reach ?? 0), foot = push * (P?.foot ?? 0), ground = -hipY + .035, high = lerp(.07 + .17 * run, P?.high ?? 0, push);
   const J = o.jump, back = J?.back || 0; k.m.group.position.set(o.x - Math.sin(o.yaw) * back, o.y + hipY + bob + (J?.h || 0), o.z - Math.cos(o.yaw) * back); k.m.group.rotation.set(0, o.yaw, 0); FP.point = J?.point || 0;

@@ -14,6 +14,8 @@ python3 trailer/make_trailer.py --film winter --stills     # only look at the sh
 python3 trailer/make_trailer.py --film winter --size portrait    # 1080x1920, for phones; --size ultrawide for 2580x1080 (2.39:1)
 ```
 
+Everybody blinks by themselves; what they feel is `feel` in each shot, made of the feelings in `FEEL` (`film/stage.js`).
+
 The shots are in `film/winter.js`, the words in `film/cards-winter.js`, and the music and sounds in `score_winter.py`.
 
 **The grid.** ♩ = 150, 4/4, 36 bars of 1.6 s, and a last chord that rings to 1:00.
