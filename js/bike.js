@@ -1,0 +1,169 @@
+// The Orlyonok ("eaglet"), a 24-inch bicycle with one gear and a back-pedal brake, and the Lastochka ("swallow"), the same bicycle for girls, with a frame
+// you step through. The Orlyonok is the one from Kashtan (https://github.com/rioffe/kashtan, MIT), measured there from photographs; the paint is the rider's.
+// Same interface as the kart in kart.js. The bicycle is built in its own axes, as there: x forward, y up, z to the right, the ground under the bottom bracket at 0.
+import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { kartStats, clamp, lerp } from './sim.js';
+import { canvasTex } from './assets.js';
+import { materials, mesh, makeKid, plateTexture, backGeometry, contactShadow, SEAT } from './kart.js';
+import { hasDriver, buildOf, isGirl } from './driver.js';
+
+const TAU = Math.PI * 2, P = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z), UP = P(0, 1, 0), Z = P(0, 0, 1);
+const RW = .305, SCL = .2915 / RW; // the wheel as it was measured, and what makes it 583 mm across
+const cache = {}, once = (k, f) => cache[k] ||= f(), smooth = (x, a = 0, b = 1) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
+const turnTo = (a, b) => new THREE.Quaternion().setFromUnitVectors(a, b.clone().normalize());
+const rod = (a, b, r0, r1 = r0, seg = 12) => new THREE.CylinderGeometry(r1, r0, a.distanceTo(b), seg).translate(0, a.distanceTo(b) / 2, 0).applyQuaternion(turnTo(UP, b.clone().sub(a))).translate(a.x, a.y, a.z);
+const tube = (pts, r, seg = 24, rs = 10) => new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), seg, r, rs);
+const nut = (r, h, z, x = 0, y = 0) => new THREE.CylinderGeometry(r, r, h, 6).rotateX(Math.PI / 2).translate(x, y, z);
+const rbox = (hx, hy, hz, rad, seg = 4) => { const g = new THREE.BoxGeometry(hx * 2, hy * 2, hz * 2, seg, seg, seg), p = g.attributes.position, v = P(), c = P(), d = P(); for (let i = 0; i < p.count; i++) { v.fromBufferAttribute(p, i); c.set(clamp(v.x, -hx + rad, hx - rad), clamp(v.y, -hy + rad, hy - rad), clamp(v.z, -hz + rad, hz - rad)); d.subVectors(v, c); if (d.lengthSq() > 1e-12) v.copy(c).add(d.normalize().multiplyScalar(rad)); p.setXYZ(i, v.x, v.y, v.z); } g.computeVertexNormals(); return g; };
+const dome = (r, flat, dir, at) => new THREE.SphereGeometry(r, 14, 6, 0, TAU, 0, Math.PI / 2).scale(1, flat, 1).applyQuaternion(turnTo(UP, dir)).translate(at.x, at.y, at.z);
+const grid = (fn, nu, nv) => { const pos = [], uv = [], idx = []; for (let i = 0; i <= nu; i++) for (let j = 0; j <= nv; j++) { pos.push(...fn(i / nu, j / nv).toArray()); uv.push(i / nu, j / nv); } for (let i = 0; i < nu; i++) for (let j = 0; j < nv; j++) { const a = i * (nv + 1) + j, b = a + nv + 1; idx.push(a, b, a + 1, a + 1, b, b + 1); } const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(idx); g.computeVertexNormals(); return g; };
+const merge = list => mergeGeometries(list.map(g => { if (g.index) g = g.toNonIndexed(); for (const n of Object.keys(g.attributes)) if (!['position', 'normal', 'uv'].includes(n)) g.deleteAttribute(n); return g; }));
+const gear = (n, rt, rr, rh) => { const s = new THREE.Shape(), d = TAU / n; for (let i = 0; i < n; i++) [[-.5, rr], [-.3, rr], [-.16, rt * .985], [-.06, rt], [.06, rt], [.16, rt * .985], [.3, rr]].forEach(([q, r], k) => s[i || k ? 'lineTo' : 'moveTo'](Math.cos((i + q) * d) * r, Math.sin((i + q) * d) * r)); s.closePath(); const h = new THREE.Path(); h.absarc(0, 0, rh, 0, TAU, true); s.holes.push(h); return s; };
+
+// ---- where everything is
+const BB = P(0, .27), RH = P(-.476, RW), FH = P(.569, RW), ST = P(-.205, .71), HT = P(.345, .775), HB = P(.392, .645), AXIS = HB.clone().sub(HT).normalize();
+const SDIR = ST.clone().sub(BB).normalize(), SC = ST.clone().addScaledVector(SDIR, .12), CLAMP = P(.31, .918), CRANK = .165, PEDAL = .131, ZC = .047;
+const RC = .0127 / (2 * Math.sin(Math.PI / 48)), sprocketR = n => .0127 / (2 * Math.sin(Math.PI / n)), TEETH = { short: 22, medium: 18, long: 15 };
+const RISE = girl => girl ? .045 : 0; // her bars stand a little higher
+
+let M; const mats = () => M ||= {
+  chrome: new THREE.MeshStandardMaterial({ color: '#e4e6e8', metalness: 1, roughness: .16, envMapIntensity: 1.5 }), satin: new THREE.MeshStandardMaterial({ color: '#d6d2c8', metalness: .85, roughness: .32, envMapIntensity: 1.2 }),
+  rubber: new THREE.MeshStandardMaterial({ color: '#1c1c1c', roughness: .85 }), black: new THREE.MeshPhysicalMaterial({ color: '#111213', roughness: .38, clearcoat: .5, clearcoatRoughness: .3, side: THREE.DoubleSide }), chain: new THREE.MeshStandardMaterial({ color: '#5a5b5f', metalness: .75, roughness: .4 }),
+  leather: new THREE.MeshPhysicalMaterial({ color: '#1e2c4c', roughness: .42, clearcoat: .8, clearcoatRoughness: .16, side: THREE.DoubleSide }), felt: new THREE.MeshStandardMaterial({ color: '#c6b289', roughness: .95, side: THREE.DoubleSide }), thread: new THREE.MeshStandardMaterial({ color: '#cdd2da', roughness: .6 }),
+  red: new THREE.MeshPhysicalMaterial({ color: '#c01010', emissive: '#300000', roughness: .22, clearcoat: 1 }), amber: new THREE.MeshPhysicalMaterial({ color: '#f2a41c', emissive: '#3a2200', roughness: .22, clearcoat: 1 }), white: new THREE.MeshPhysicalMaterial({ color: '#f2f0e6', roughness: .2, clearcoat: 1 }),
+  net: new THREE.MeshStandardMaterial({ roughness: .8, color: '#f0ead8' }),
+  tyre: new THREE.MeshStandardMaterial({ roughness: .84, map: (() => { const t = canvasTex(256, 128, (g, w, h) => { const c = h / 2; g.fillStyle = '#232323'; g.fillRect(0, 0, w, h); g.fillStyle = '#2b2b2a'; g.fillRect(0, c - 14, w, 28); g.strokeStyle = '#0f0f0f'; g.lineWidth = 2.6; for (let x = -12; x < w + 12; x += 11) { g.beginPath(); g.moveTo(x, c - 12); g.lineTo(x + 6, c); g.lineTo(x, c + 12); g.stroke(); } g.lineWidth = 1.5; for (const s of [-1, 1]) for (let x = -6; x < w + 6; x += 5.5) { g.beginPath(); g.moveTo(x, c + s * 15.5); g.lineTo(x + 3.5, c + s * 21); g.stroke(); } g.strokeStyle = 'rgba(80,80,78,.7)'; for (const s of [-1, 1]) for (const o of [26, 29, 34]) { g.beginPath(); g.moveTo(0, c + s * o); g.lineTo(w, c + s * o); g.stroke(); } }, true); t.repeat.set(15, 1); t.offset.set(0, .5); return t; })() }),
+  badge: new THREE.MeshStandardMaterial({ map: badge(), metalness: .55, roughness: .35, alphaTest: .5, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }),
+};
+/** The badge of the works at Šiauliai, Vairas ("the wheel"): scrolls on orange-red enamel, and a green ring in the middle with two bars and a dot. */
+const badge = () => canvasTex(256, 288, (g, W, H) => {
+  const k = W / 930, D = Math.PI / 180, disc = (x, y, r) => { g.beginPath(); g.arc(x, y, r, 0, TAU); g.fill(); }; g.setTransform(k, 0, 0, -k, W / 2, H / 2);
+  const shape = grow => { g.beginPath(); for (const s of [1, -1]) { g.roundRect(Math.min(s * -448, s * -140) - grow, -130 - grow, 308 + grow * 2, 280 + grow * 2, 138); } g.fill(); g.fillRect(-215 - grow, -310, 430 + grow * 2, 620); for (const sx of [1, -1]) for (const sy of [1, -1]) { disc(sx * -88, sy * 385, 78 + grow); disc(sx * -236, 10 + sy * 237, 44 + grow); } g.fillRect(-90, -430, 180, 860); };
+  g.fillStyle = '#d6d6d0'; shape(14); g.fillStyle = '#a63a1d'; shape(-12); g.fillStyle = 'rgba(232,230,224,.85)'; for (let j = -17; j <= 17; j++) for (let i = -15; i <= 15; i++) { const x = (i + (j & 1) * .5) * 28, y = j * 24.2; if (Math.abs(x) < (Math.abs(y) < 120 ? 420 : 190)) disc(x, y, 5); }
+  g.strokeStyle = g.fillStyle = '#dcdcd6'; g.lineWidth = 38; for (const s of [1, -1]) { g.beginPath(); g.roundRect(s > 0 ? -434 : 150, -110, 284, 242, 118); g.stroke(); for (const y of [1, -1]) { g.beginPath(); g.arc(s * -88, y * 402, 74, 0, TAU); g.stroke(); g.beginPath(); g.arc(s * -236, 10 + y * 237, 52, 0, TAU); g.stroke(); } }
+  disc(0, 28, 165); g.fillStyle = '#24352c'; disc(0, 28, 141); g.fillStyle = '#dcdcd6'; g.fillRect(-118, 87, 236, 23); g.fillRect(-98, 124, 196, 20); disc(0, 28, 14); g.font = 'bold 82px Arial'; g.textAlign = 'center'; g.textBaseline = 'middle'; [...'VAIRAS'].forEach((c, i) => { const a = (185 + i * 35) * D; g.save(); g.translate(94 * Math.cos(a), 28 + 94 * Math.sin(a)); g.rotate(a + Math.PI / 2); g.scale(1, -1); g.fillText(c, 0, 0); g.restore(); });
+});
+/** The name on the down tube. */
+const nameTag = girl => once('name' + girl, () => canvasTex(256, 64, (g, w, h) => { g.fillStyle = '#f4f2ea'; g.beginPath(); g.roundRect(4, 8, w - 8, h - 16, 20); g.fill(); g.fillStyle = girl ? '#2a3f7a' : '#2a2a3a'; g.font = 'italic bold 32px Georgia, serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(girl ? 'Ласточка' : 'Орлёнок', w / 2 + (girl ? 16 : 0), h / 2 + 2);
+  if (girl) { g.beginPath(); g.moveTo(14, 30); g.quadraticCurveTo(30, 20, 44, 27); g.quadraticCurveTo(40, 15, 28, 11); g.quadraticCurveTo(44, 12, 52, 26); g.quadraticCurveTo(60, 26, 64, 30); g.quadraticCurveTo(54, 36, 44, 34); g.quadraticCurveTo(38, 46, 24, 50); g.quadraticCurveTo(34, 42, 36, 34); g.quadraticCurveTo(26, 33, 14, 36); g.lineTo(22, 32); g.fill(); } })); // a swallow in flight
+
+// ---- the frame
+const frame = girl => once('frame' + girl, () => {
+  const low = girl ? BB.clone().lerp(ST, .40) : ST, lug = ST.clone().addScaledVector(SDIR, -.012);
+  const top = girl ? [tube([P(.366, .716), P(.27, .640), P(.13, .520), P(.02, .462), low], .0135, 40, 12), new THREE.SphereGeometry(.0175, 12, 8).translate(low.x, low.y, 0), tube([P(.215, .5945), P(.205, .535), P(.187, .459)], .008, 8, 8)] : [rod(ST, P(.35, .752), .0125)];
+  return merge([rod(BB, ST, .0145), ...top, rod(BB, P(.386, .662), .0165), rod(HT.clone().addScaledVector(AXIS, -.01), HB.clone().addScaledVector(AXIS, -.002), .0185), rod(P(0, .27, -.04), P(0, .27, .04), .021), new THREE.SphereGeometry(.017, 10, 8).translate(ST.x, ST.y, 0),
+    ...[-1, 1].flatMap(s => [rod(P(0, .27, s * .032), P(RH.x, RH.y, s * .057), .0095, .0075), rod(P(ST.x + .006, ST.y - .02, s * .018), P(RH.x, RH.y, s * .057), .0085, .0068)]),
+    rod(lug.clone().addScaledVector(SDIR, -.03), lug.clone().addScaledVector(SDIR, .022), .0172), new THREE.BoxGeometry(.022, .03, .03).translate(lug.x - .019, lug.y - .006, 0)]);
+});
+/** The saddle: navy leather, a pale stitch along the skirts, two springs under the back. Hers is broader. */
+const saddle = girl => once('saddle' + girl, () => {
+  const wide = girl ? 1.14 : 1, xb = SC.x - .152, xn = SC.x + (girl ? .1 : .118), ys = SC.y + .076, ne = 2 / 3.2, W = t => wide * (t < .16 ? .086 * Math.sqrt(Math.max(0, 1 - ((.16 - t) / .16) ** 2)) : t < .52 ? lerp(.086, .044, smooth((t - .16) / .36)) : t < .93 ? lerp(.044, .027, (t - .52) / .41) : .027 * Math.sqrt(Math.max(0, 1 - ((t - .93) / .07) ** 2)));
+  const TOP = t => ys + .01 * (1 - t) ** 3 - .005 * Math.sin(Math.PI * t) + .006 * smooth((t - .76) / .24), D = t => lerp(.044, .02, smooth((t - .38) / .62)), X = t => lerp(xb, xn, t), tu = u => .5 - .5 * Math.cos(u * Math.PI);
+  const at = (t, f) => { const s = Math.sin(f), w = W(t), d = D(t); return P(X(t), TOP(t) - d + d * Math.pow(Math.abs(Math.cos(f)), ne), Math.sign(s) * w * Math.pow(Math.abs(s), ne)); }, fAt = (t, s, h) => s * Math.acos(Math.min(1, Math.pow(h / D(t), 1 / ne))), yb = t => TOP(t) - D(t);
+  const stitch = []; for (const s of [-1, 1]) for (let k = 0; k < 40; k++) { const t = lerp(.17, .95, k / 39), q = at(t, fAt(t, s, .0062)); stitch.push(new THREE.SphereGeometry(.00125, 5, 3).scale(1.5, .75, .55).translate(q.x, q.y, q.z + s * .0006)); }
+  const steel = [-1, 1].map(s => dome(.0058, .5, P(.15, .1, s), at(.845, fAt(.845, s, D(.845) * .5)))); for (let k = 0; k < 5; k++) { const f = (k - 2) * .42; steel.push(dome(.0033, .55, P(-1, .55, Math.sin(f) * .6), at(.03, f))); }
+  for (const s of [-1, 1]) { const pts = []; for (let i = 0; i <= 60; i++) { const t = i / 60, a = t * TAU * 6; pts.push(P(SC.x - .13 + Math.cos(a) * .012, SC.y - .005 + t * .05, s * .055 + Math.sin(a) * .012)); } steel.push(tube(pts, .0022, 110, 5), rod(P(SC.x - .13, SC.y - .01, s * .055), P(SC.x + .08, SC.y + .04, 0), .004)); } steel.push(rod(P(SC.x - .02, SC.y, -.03), P(SC.x - .02, SC.y, .03), .01));
+  return { shell: grid((u, v) => at(tu(u), (v - .5) * Math.PI), 56, 28), felt: grid((u, v) => P(X(tu(u)), yb(tu(u)) - .0026, (2 * v - 1) * W(tu(u)) * .99), 40, 4), stitch: merge(stitch), steel: merge(steel) };
+});
+const wheelSteel = () => once('wheel', () => {
+  const sp = [new THREE.TorusGeometry(RW - .036, .0105, 6, 64).scale(1, 1, 1.25)]; for (let i = 0; i < 36; i++) { const s = i % 2 ? 1 : -1, a = i / 36 * TAU, lead = (i % 4 < 2 ? 1 : -1) * 3 * TAU / 36; sp.push(rod(P(Math.cos(a + lead) * .024, Math.sin(a + lead) * .024, s * .03), P(Math.cos(a) * (RW - .042), Math.sin(a) * (RW - .042), 0), .0011, .0011, 3)); } // thirty-six spokes, laced three-cross
+  const v = P(Math.cos(TAU / 72), Math.sin(TAU / 72)); sp.push(rod(v.clone().multiplyScalar(RW - .041), v.clone().multiplyScalar(RW - .08), .003, .004, 8), rod(P(0, 0, -.045), P(0, 0, .045), .015), rod(P(0, 0, -.033), P(0, 0, -.028), .028), rod(P(0, 0, .028), P(0, 0, .033), .028)); return merge(sp);
+});
+const guard = (a0, a1) => once(`guard${a0},${a1}`, () => { const pr = [[-.034, -.014], [-.022, -.003], [0, 0], [.022, -.003], [.034, -.014]]; return grid((u, v) => { const a = lerp(a0, a1, u), [w, h] = pr[Math.round(v * 4)]; return P(Math.cos(a) * (RW + .03 + h), Math.sin(a) * (RW + .03 + h), w); }, 44, 4); });
+const stays = a => once('stay' + a, () => merge([-1, 1].map(s => rod(P(Math.cos(a) * (RW + .025), Math.sin(a) * (RW + .025), s * .034), P(0, 0, s * .06), .0024, .0024, 6))));
+/** Cord laced from the mudguard to the hub on both sides, to keep a skirt out of the spokes. */
+const net = () => once('net', () => { const l = []; for (const s of [-1, 1]) for (let i = 0; i < 26; i++) { const a = lerp(1.05, 2.62, i / 25), b = lerp(.4, 3.3, i / 25); l.push(rod(P(Math.cos(a) * (RW + .016), Math.sin(a) * (RW + .016), s * .035), P(Math.cos(b) * .034, Math.sin(b) * .034, s * .055), .0011, .0011, 3)); } return merge(l); });
+const crankSteel = () => once('crank', () => {
+  const web = [new THREE.ExtrudeGeometry(gear(48, RC + .0038, RC - .0036, .084), { depth: .0028, bevelEnabled: false, curveSegments: 40 }).translate(0, 0, ZC - .0014), new THREE.CylinderGeometry(.027, .027, .0028, 24).rotateX(Math.PI / 2).translate(0, 0, ZC)], a0 = -Math.PI / 2, pol = (r, a) => P(Math.cos(a) * r, Math.sin(a) * r, ZC), bar = (A, B) => { const d = B.clone().sub(A); web.push(new THREE.BoxGeometry(d.length() + .003, .0074, .0028).rotateZ(Math.atan2(d.y, d.x)).translate((A.x + B.x) / 2, (A.y + B.y) / 2, ZC)); };
+  for (let k = 0; k < 5; k++) { const a = a0 + k * TAU / 5, m = a + TAU / 10; bar(pol(.02, a), pol(.086, a)); bar(pol(.041, a), pol(.064, m)); bar(pol(.064, m), pol(.041, a + TAU / 5)); bar(pol(.064, m), pol(.086, m)); } // the star in the chainring
+  const arm = (z, d) => new THREE.CylinderGeometry(.0072, .0098, CRANK, 14).scale(1, 1, .62).translate(0, d * CRANK / 2, z);
+  return [merge(web), merge([new THREE.CylinderGeometry(.021, .023, .014, 28).rotateX(Math.PI / 2).translate(0, 0, ZC + .008), arm(.08, -1), arm(-.08, 1), rod(P(0, 0, -.088), P(0, 0, .087), .0085), rod(P(0, 0, -.086), P(0, 0, -.074), .0125), rod(P(0, 0, .074), P(0, 0, .086), .0125)])];
+});
+const chainRing = () => once('ringguard', () => new THREE.LatheGeometry([[.0805, 0], [.0805, .0026], [.099, .0026], [.1015, .0075], [.1055, .0118], [.1125, .0134], [.1185, .011], [.1213, .0052], [.1205, -.0008], [.1168, -.0038], [.1095, -.0044], [.1025, -.0028], [.0995, 0], [.0805, 0]].map(([r, z]) => new THREE.Vector2(r, z)), 80).rotateX(Math.PI / 2).translate(0, 0, ZC + .0085));
+/** Hers has the whole upper run of the chain under a cover. */
+const chainCase = () => once('case', () => { const s = new THREE.Shape(), r = .121, q = .058, dx = RH.x, dy = RH.y - BB.y; s.absarc(0, 0, r, -1.9, 1.62, false); s.lineTo(dx, dy + q); s.absarc(dx, dy, q, Math.PI / 2, 4.2, false); s.lineTo(dx + .03, dy - .012); s.lineTo(-.085, .012); s.closePath(); return new THREE.ExtrudeGeometry(s, { depth: .007, bevelEnabled: true, bevelSize: .004, bevelThickness: .004, bevelSegments: 3, curveSegments: 40 }).translate(BB.x, BB.y, ZC + .009); });
+const pedal = () => once('pedal', () => { const ch = [rod(P(0, 0, -.05), P(0, 0, .05), .0068), rbox(.0118, .0112, .0365, .0042, 3), ...[-.0375, .0375].flatMap(z => [rbox(.0145, .0132, .0016, .0012, 2).translate(0, 0, z), ...[-1, 1].map(y => rbox(.05, .0021, .0016, .0012, 2).translate(0, y * .0112, z))])], rb = [], am = []; for (const x of [-.032, .032]) for (let j = -1; j <= 1; j++) rb.push(rbox(.0047, .0122, .0355, .0018, 2).translate(x + j * .0106, 0, 0)); for (const s of [-1, 1]) am.push(new THREE.BoxGeometry(.0014, .0085, .022).translate(s * .0486, 0, 0)); return [merge(ch), merge(rb), merge(am)]; });
+/** What holds the number plate: two flat steel straps clipped round the stem's clamp, bent up behind the plate, and two across them bolted through its corners. From the middle of the clamp. */
+const TILT = .18, bracket = () => once('bracket', () => {
+  const n = P(Math.cos(TILT), Math.sin(TILT)), on = (h, out) => P(.05 - h * Math.sin(TILT), .055 + h * Math.cos(TILT)).addScaledVector(n, out), flat = (pts, z, w) => { const side = k => pts.map((p, i) => { const d = pts[Math.min(i + 1, pts.length - 1)].clone().sub(pts[Math.max(i - 1, 0)]).normalize(); return new THREE.Vector2(p.x - d.y * k, p.y + d.x * k); }); const s = new THREE.Shape([...side(.0013), ...side(-.0013).reverse()]); return new THREE.ExtrudeGeometry(s, { depth: w, bevelEnabled: false }).translate(0, 0, z - w / 2); };
+  const bend = new THREE.CatmullRomCurve3([P(.014, -.004), P(.034, -.004), P(.05, -.001), on(-.042, -.0028), on(-.025, -.0028), on(.02, -.0028), on(.062, -.0028)], false, 'centripetal').getPoints(40), list = [];
+  for (const z of [-.022, .022]) list.push(flat(bend, z, .013), rod(P(0, 0, z - .0065), P(0, 0, z + .0065), .0188, .0188, 28), rbox(.0045, .009, .0065, .0015, 2).translate(-.0195, -.004, z), rod(P(-.0205, -.016, z), P(-.0205, .008, z), .0028, .0028, 8));
+  for (const h of [-.052, .052]) { list.push(flat([on(h - .0065, -.0054), on(h + .0065, -.0054)], 0, .19)); for (const z of [-.086, .086]) { const f = on(h, .0095), b = on(h, -.0068); f.z = b.z = z; list.push(dome(.0062, .5, n, f), rod(b.clone().addScaledVector(n, -.004), b, .0062, .0062, 6), rod(b, f, .0028, .0028, 8)); } }
+  return merge(list);
+});
+/** Everything that turns with the bars, from the middle of the lower head bearing; `rise` lifts them. */
+const front = rise => once('front' + rise, () => {
+  const S = p => p.clone().sub(HB), crown = HB.clone().addScaledVector(AXIS, .0245), q = turnTo(UP, AXIS), c0 = S(CLAMP).add(P(-rise * .35, rise, 0));
+  const bar = s => [P(0, 0, s * .03), P(-.002, .008, s * .085), P(-.018, .075, s * .17), P(-.06, .122, s * .218), P(-.075, .127, s * .238)].map(p => p.add(c0)), grips = [-1, 1].map(s => [c0.clone().add(P(-.075, .127, s * .236)), c0.clone().add(P(-.108, .132, s * .338))]);
+  const bell = new THREE.CatmullRomCurve3(bar(1)).getPointAt(.8), fw = P(-AXIS.y, AXIS.x), lens = S(HT.clone().addScaledVector(AXIS, -.0195)).addScaledVector(fw, .053);
+  return { grips, chrome: merge([rbox(.019, .0155, .058, .0075, 4).applyQuaternion(q).translate(S(crown).x, S(crown).y, 0), new THREE.CylinderGeometry(.0215, .0215, .011, 28).applyQuaternion(q).translate(...S(HB.clone().addScaledVector(AXIS, .0035)).toArray()), new THREE.CylinderGeometry(.0215, .0215, .012, 28).applyQuaternion(q).translate(...S(HT.clone().addScaledVector(AXIS, -.016)).toArray()),
+      rod(S(HT).addScaledVector(AXIS, -.02), c0, .0118), rod(c0.clone().add(P(0, 0, -.035)), c0.clone().add(P(0, 0, .035)), .016), ...[-1, 1].map(s => tube(bar(s), .0108, 32, 10)), ...[-1, 1].map(s => nut(.0108, .0075, s * .066, S(FH).x, S(FH).y)),
+      rod(S(HT.clone().addScaledVector(AXIS, -.0195)), lens, .004), rod(lens.clone().addScaledVector(fw, -.004), lens.clone().addScaledVector(fw, .005), .0255, .0255, 28),
+      new THREE.LatheGeometry([[0, .044], [.0145, .0447], [.021, .042], [.026, .036], [.0284, .030], [.0284, .0255], [.029, .024], [.0295, .019], [.0285, .017], [0, .017]].map(([r, y]) => new THREE.Vector2(r, y)), 40).translate(bell.x, bell.y - .003, bell.z), rod(bell.clone(), bell.clone().add(P(0, .018, 0)), .006), rod(bell.clone().add(P(-.02, .021, 0)), bell.clone().add(P(-.032, .021, .034)), .0014, .004, 6)]),
+    paint: merge([-1, 1].map(s => tube([S(crown).add(P(0, 0, s * .045)), S(P(.455, .47, s * .048)), S(P(.53, .37, s * .05)), S(FH).add(P(0, 0, s * .05))], .0105, 18, 10))), rubber: merge(grips.map(([a, b]) => mergeGeometries([rod(a, b, .0165, .0175, 16), rod(b, b.clone().add(b.clone().sub(a).setLength(.006)), .019, .019, 16)]))),
+    lens: rod(lens.clone().addScaledVector(fw, .003), lens.clone().addScaledVector(fw, .0075), .0232, .0232, 28) };
+});
+const badgeGeo = () => once('badge', () => { const du = .0544 / 910, Th = 930 * du / .0225, Hh = 1046 * du, c0 = HT.clone().addScaledVector(AXIS, .062), fw = P(-AXIS.y, AXIS.x); const g = grid((v, u) => { const th = (.5 - u) * Th; return c0.clone().addScaledVector(AXIS, (v - .5) * Hh).addScaledVector(fw, .0225 * Math.cos(th) - .0033).addScaledVector(Z, .0225 * Math.sin(th)); }, 6, 30), uv = g.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getY(i), 1 - uv.getX(i)); return g; });
+/** A chain of half-inch links round both sprockets. set(d): how far it has run. */
+function makeChain(parent, rs, own) {
+  const pts = []; for (let i = 0; i <= 12; i++) pts.push(P(BB.x + Math.sin(i / 12 * Math.PI) * RC, BB.y + Math.cos(i / 12 * Math.PI) * RC, ZC)); for (let i = 12; i >= 0; i--) pts.push(P(RH.x - Math.sin(i / 12 * Math.PI) * rs, RH.y + Math.cos(i / 12 * Math.PI) * rs, ZC));
+  const cur = new THREE.CatmullRomCurve3(pts, true, 'centripetal'), L = cur.getLength(), N = 2 * Math.round(L / .0254), pitch = L / N, T = cur.getSpacedPoints(1024), link = z => once('link' + z, () => merge([z, -z].map(q => rbox(.0082, .0036, .0005, .0004, 1).translate(.0063, 0, q)).concat(new THREE.CylinderGeometry(.0037, .0037, .0052, 8).rotateX(Math.PI / 2))));
+  const sets = [.0029, .0041].map(z => { const m = new THREE.InstancedMesh(link(z), mats().chain, N / 2); m.castShadow = true; m.frustumCulled = false; parent.add(m); own.push(m); return m; }), m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), one = P(1, 1, 1), a = P(), b = P(), at = (d, o) => { const f = ((d % L) + L) % L / L * 1024, i = Math.floor(f) % 1024; return o.copy(T[i]).lerp(T[i + 1], f - Math.floor(f)); };
+  return d => { for (let k = 0; k < N; k++) { at(d + k * pitch, a); at(d + (k + 1) * pitch, b); q.setFromAxisAngle(Z, Math.atan2(b.y - a.y, b.x - a.x)); sets[k & 1].setMatrixAt(k >> 1, m4.compose(a, q, one)); } for (const s of sets) s.instanceMatrix.needsUpdate = true; };
+}
+
+/** c: as for makeKart. The girls ride the Lastochka. */
+export function makeBike(c) {
+  const girl = isGirl(c), m = mats(), old = materials(), st = kartStats(c), group = new THREE.Group(), body = new THREE.Group(), root = new THREE.Group(), own = [], mine = x => (own.push(x), x); group.add(body); body.add(root);
+  root.rotation.y = -Math.PI / 2; root.scale.setScalar(SCL); root.position.z = -.0465 * SCL; // its own axes turned to the game's, the middle between the wheels over the origin
+  const enamel = color => mine(new THREE.MeshPhysicalMaterial({ color, metalness: .35, roughness: .24, clearcoat: 1, clearcoatRoughness: .05, side: THREE.DoubleSide })), A = enamel(c.a), B = enamel(c.b), wings = c.stripe === 'none' ? A : B, fork = c.stripe === 'split' ? B : A;
+  const add = (g, mat, p = root, x = 0, y = 0, z = 0) => mesh(g, mat, x, y, z, p);
+  add(frame(girl), A); add(badgeGeo(), m.badge).castShadow = false;
+  { const tag = mine(new THREE.MeshStandardMaterial({ map: nameTag(girl), roughness: .4, transparent: true, polygonOffset: true, polygonOffsetFactor: -2 })), ang = Math.atan2(.392, .386); for (const s of [-1, 1]) { const d = add(once('tag', () => new THREE.PlaneGeometry(.16, .034)), tag, root, .193 - (girl ? .03 : 0), .466 - (girl ? .03 : 0), s * .0172); d.rotation.set(0, s < 0 ? Math.PI : 0, s < 0 ? -ang : ang); d.castShadow = false; } }
+  if (c.stripe === 'twin' || c.stripe === 'center' || c.stripe === 'chevron') for (const [p, q, r, t] of [[BB, ST, .0151, c.stripe === 'twin' ? [.62, .74] : [.68]], [BB, P(.386, .662), .0171, c.stripe === 'twin' ? [.80, .87] : [.84]]]) for (const u of t) add(rod(p.clone().lerp(q, u), p.clone().lerp(q, u + (c.stripe === 'twin' ? .04 : .09)), r, r, 16), B);
+  // the saddle goes up and down on its post, to suit the rider
+  const sits = hasDriver(c), fit = buildOf(c), thick = fit.size * (1 + (fit.girth - 1) * .8), high = clamp((fit.size - 1) * .8 - (girl ? .037 : .078), -.133, .05), post = new THREE.Group(); post.position.copy(SDIR).multiplyScalar(high); root.add(post);
+  { const s = saddle(girl); add(s.shell, m.leather, post); add(s.felt, m.felt, post); add(s.stitch, m.thread, post); add(s.steel, m.chrome, post); add(once('post', () => rod(ST.clone().addScaledVector(SDIR, -.1), SC, .0125)), m.chrome, post); }
+  // the wheels, the mudguards (off, if every gram counts), the sprocket the build asks for
+  const wheel = p => { const g = new THREE.Group(); p.add(g); add(once('tyre', () => new THREE.TorusGeometry(RW - .019, .019, 16, 120)), m.tyre, g); add(wheelSteel(), m.chrome, g); return g; }, rear = wheel(root); rear.position.copy(RH);
+  const steer = new THREE.Group(); steer.position.copy(HB); root.add(steer); const F = front(RISE(girl)), fh = FH.clone().sub(HB), ahead = wheel(steer); ahead.position.copy(fh); add(F.chrome, m.chrome, steer); add(F.paint, fork, steer); add(F.rubber, m.rubber, steer); add(F.lens, m.white, steer);
+  if (c.bl !== 'light') { add(guard(-.12, 2.75), wings, root, RH.x, RH.y); add(stays(2.45), wings, root, RH.x, RH.y); add(guard(1.25, 3.55), wings, steer, fh.x, fh.y); add(stays(3.2), wings, steer, fh.x, fh.y); if (girl) add(net(), m.net, root, RH.x, RH.y).castShadow = false; const e = P(Math.cos(2.58), Math.sin(2.58)); add(once('tail', () => rod(P(), P(-.012, .002), .0195, .0195, 24)), m.red, root, RH.x + e.x * (RW + .036), RH.y + e.y * (RW + .036)); }
+  add(once('nuts', () => merge([-1, 1].flatMap(s => [nut(.0108, .0075, s * .065), rod(P(0, 0, s * .06), P(0, 0, s * .063), .0128)]).concat(rod(P(0, 0, -.067), P(.124, -.013, -.062), .0055, .0045, 8)))), m.chrome, root, RH.x, RH.y);
+  const teeth = TEETH[c.wb], rs = sprocketR(teeth), sprocket = add(once('sprocket' + teeth, () => new THREE.ExtrudeGeometry(gear(teeth, rs + .0036, rs - .0036, .012), { depth: .0026, bevelEnabled: false }).translate(0, 0, ZC - .0013)), m.chain, root, RH.x, RH.y), chain = makeChain(root, rs, own);
+  const crank = new THREE.Group(); crank.position.copy(BB); root.add(crank); add(crankSteel()[0], m.satin, crank); add(crankSteel()[1], m.chrome, crank); if (girl) add(chainCase(), wings); else add(chainRing(), m.black, crank);
+  const pedals = [1, -1].map(s => { const g = new THREE.Group(); g.position.set(0, s > 0 ? CRANK : -CRANK, s > 0 ? -PEDAL : PEDAL); crank.add(g); pedal().forEach((q, i) => add(q, [m.chrome, m.rubber, m.amber][i], g)); return g; }); // left, right
+  // a rack over the back wheel with a school satchel strapped to it
+  if (c.bl === 'brick') {
+    const y = RH.y + RW + .062; add(once('rack', () => merge([...[-1, 1].flatMap(s => [tube([P(.17, 0, s * .05), P(0, 0, s * .058), P(-.17, 0, s * .055), P(-.2, 0, 0)], .0045, 24, 8), rod(P(-.09, 0, s * .056), P(0, -RW - .06, s * .064), .004, .004, 8)]), ...[-.1, 0, .1].map(x => rod(P(x, 0, -.057), P(x, 0, .057), .004, .004, 8)), rod(P(.17, 0, -.05), P(.17, 0, .05), .004, .004, 8), rod(P(.17, 0, 0), P(.232, .012, 0), .005, .005, 8)])), m.chrome, root, RH.x, y);
+    const hide = once('hide', () => new THREE.MeshPhysicalMaterial({ color: '#6d3f20', roughness: .55, clearcoat: .3, clearcoatRoughness: .5 })), bag = new THREE.Group(); bag.position.set(RH.x - .02, y + .058, 0); root.add(bag); add(once('bag', () => rbox(.15, .052, .105, .02, 8)), hide, bag); add(once('flap', () => rbox(.12, .006, .108, .006, 4)), hide, bag, .02, .051, 0); for (const x of [-.07, .07]) add(once('belt', () => { const g = new THREE.TorusGeometry(.082, .005, 6, 30).scale(1.38, .72, 1); return g.rotateY(Math.PI / 2); }), m.black, bag, x, 0, 0); for (const z of [-.05, .05]) add(once('buckle', () => rbox(.004, .012, .01, .002, 2)), m.chrome, bag, .151, .012, z);
+  }
+  // the race number on a plate in front of the bars
+  const plate = new THREE.Group(); plate.position.copy(CLAMP).sub(HB).add(P(.05 - RISE(girl) * .35, .055 + RISE(girl), 0)); plate.rotation.y = Math.PI / 2; steer.add(plate); { const p = add(backGeometry(), [mine(new THREE.MeshPhysicalMaterial({ map: plateTexture(c), roughness: .45, clearcoat: .5 })), old.plyEdge], plate); p.scale.set(.46, .46, .5); p.rotation.x = -TILT; add(bracket(), m.satin, steer, plate.position.x - .05, plate.position.y - .055); }
+  group.add(contactShadow(1.7, .5));
+
+  const kid = makeKid({ ...c, bar: .0168 * SCL }), hipUp = sits ? (.098 + SEAT.y) * thick - .004 : .1, on = P(SC.x - .08, SC.y + .088, 0).addScaledVector(SDIR, high); root.updateMatrix(); on.applyMatrix4(root.matrix); kid.group.position.copy(on).y += hipUp; body.add(kid.group); const kp = kid.group.position; let flow = null;
+  const hand = [P(), P()], foot = [P(), P()], toe = [P(), P()], sole = [P(), P()], want = [P(), P()], off = [P(), P()], dirs = [P(), P()], v = P(), w = P(), POSE = { handL: hand[0], handR: hand[1], footL: foot[0], footR: foot[1], toeL: toe[0], toeR: toe[1], ropeL: dirs[0], ropeR: dirs[1], gripL: P(), gripR: P(), axL: P(), axR: P(), toe: P(0, 0, 1), kneeUp: .5, kneeFwd: 1, kneeOut: .1 }; if (sits) { POSE.soleL = sole[0]; POSE.soleR = sole[1]; }
+  const wheels = [-.5, .5].map(z => { const o = new THREE.Object3D(); o.position.set(0, st.wheelR, z * 1.045 * SCL); group.add(o); return o; });
+  const short = clamp((.98 - fit.size) * 4.5, 0, .6); let lean = 0, tuck = 0, work = 0, tq = 0, at = 1, bend = 0; const q = new THREE.Quaternion();
+  /** del: the angle of the bars, right is positive; spin: of the wheels. o: as for a kart, and turnover: of the cranks; effort: how hard the rider pedals */
+  function update(del, spin, o = {}) {
+    const dt = o.dt || 0, t = o.t || 0, sp = o.speed || 0, k = 1 - Math.exp(-dt * 7), a = o.turnover ?? (at += dt * .7); work += ((o.effort || 0) - work) * k; tuck += ((o.brake || o.effort ? 0 : smooth(sp, 6, 10)) - tuck) * (1 - Math.exp(-dt * 2.5));
+    lean += (clamp(Math.atan(sp * sp * Math.tan(del) / st.L / 9.81), -.62, .62) - lean) * (dt ? k : 1); const sway = Math.sin(a) * .035 * work * smooth(8 - sp, 0, 6); body.rotation.z = lean + sway;
+    steer.quaternion.setFromAxisAngle(AXIS, del); steer.updateMatrix(); rear.rotation.z = ahead.rotation.z = -spin; crank.rotation.z = -a; for (const p of pedals) p.rotation.z = a; sprocket.rotation.z = -a * RC / rs; if (!dt || tq !== a) { chain(a * RC); tq = a; }
+    // the balls of the feet on the pedals, the heels following round a little behind; whoever is short points the toes to reach the bottom
+    [0, 1].forEach(i => { const s = i ? -1 : 1, g = a + (i ? Math.PI : 0), e = .16 + .22 * Math.sin(g + .5) + short * (.5 - .5 * Math.cos(g)); v.set(Math.sin(g) * CRANK, BB.y + Math.cos(g) * CRANK + .013, -s * (PEDAL - .006)).applyMatrix4(root.matrix).sub(kp);
+      toe[i].set(s * .06, -Math.sin(e), Math.cos(e)).normalize(); sole[i].set(0, -Math.cos(e), -Math.sin(e)); if (sits) foot[i].copy(v).addScaledVector(toe[i], -.098 * fit.size).addScaledVector(sole[i], -(SEAT.ankle + .004) * fit.size); else foot[i].copy(v).add(w.set(0, .035, -.06)); });
+    // hands round the grips: the fists end up a little off from where the arms are sent, so what they were off by last time is made good
+    [0, 1].forEach(i => { const s = i ? -1 : 1, [A, E] = F.grips[i ? 1 : 0]; v.copy(A).lerp(E, .52).applyMatrix4(steer.matrix).applyMatrix4(root.matrix).sub(kp); w.copy(E).applyMatrix4(steer.matrix).applyMatrix4(root.matrix).sub(kp).sub(v).normalize(); want[i].copy(v); dirs[i].copy(w); hand[i].copy(v).add(off[i]); });
+    POSE.pitch = lerp(.36 + work * .1, .74, tuck) + bend * (1 - tuck * .5) + Math.sin(a * 2) * .012 * work; POSE.hips = .2 + tuck * .16; POSE.lean = -lean * .22 - sway; POSE.twist = -del * .35; POSE.look = -del * .7; POSE.headPitch = -POSE.pitch * .82; POSE.kneeOut = .1 + tuck * .05; kid.pose(POSE);
+    if (sits) for (let n = dt ? 1 : 9; n--;) { for (const [i, g] of [[0, POSE.gripL], [1, POSE.gripR]]) { off[i].addScaledVector(v.subVectors(want[i], g), .7).clampLength(0, .2); hand[i].copy(want[i]).add(off[i]); } if (n || !dt) kid.pose(POSE); }
+    flow?.(Math.min(1, sp / 10));
+    if (kid.wind) kid.wind.value = .06 + .94 * Math.min(1, sp / 10);
+  }
+  const miss = () => Math.max(want[0].distanceTo(POSE.gripL), want[1].distanceTo(POSE.gripR));
+  update(0, 0); if (sits) while (miss() > .006 && bend < .5) { bend += .03; for (const x of off) x.set(0, 0, 0); update(0, 0); } if (bend) bend += .05; // each leans forward as far as it takes to reach the bars
+  if (sits) { const o = P(SC.x, SC.y + .078, 0).addScaledVector(SDIR, high).applyMatrix4(root.matrix).sub(kp), hub = P(RH.x, RH.y, 0).applyMatrix4(root.matrix).sub(kp); flow = kid.sit({ top: o.y, back: o.z - .152 * SCL, nose: o.z + (girl ? .1 : .118) * SCL, wide: (girl ? 1.14 : 1) * SCL, wheel: { y: hub.y, z: hub.z, r: (RW + .045) * SCL } }); update(0, 0); }
+  const grab = { hands: [.07, -.07].map(x => P(x, on.y - .03, on.z - .12)), end: -.8 };
+  return { group, grab, wheels, update, kid, tall: true, miss, dispose() { kid.dispose(); for (const x of own) { if (x.isMaterial && x.map && x.map !== nameTag(girl)) x.map.dispose(); x.dispose?.(); } } };
+}

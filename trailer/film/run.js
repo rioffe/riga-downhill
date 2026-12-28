@@ -1,6 +1,6 @@
 // Runs a film: puts each shot's scene together, draws it frame by frame for ../make.mjs, and clears it away. Shared by the films
 // (shots.js, winter.js), which call start() with their shots and the function that draws their words.
-import { U, seed, loadGame, hill, cam, fx, renderFrame, gaps, trails } from './stage.js';
+import { U, clock, seed, loadGame, hill, cam, fx, renderFrame, gaps, trails } from './stage.js';
 import { canvas, resize } from '../../js/render.js';
 
 let props = [], SHOTS = [], drawCards = null; // props: what this shot has put into a scene, taken out again after it
@@ -11,7 +11,7 @@ let cur = null, fps = 60;
 export const film = {
   shots: [], ready: false,
   begin(i, rate = 60) {
-    this.end(); fps = rate; const S = SHOTS[i]; seed(100 + i); fx.clear(); trails.clear(); U.uTime.value = S.a; cur = { S, frame: null }; cur.frame = S.set();
+    this.end(); fps = rate; const S = SHOTS[i]; seed(100 + i); fx.clear(); trails.clear(); U.uTime.value = clock.a = S.a; cur = { S, frame: null }; cur.frame = S.set();
     const warm = Math.round((S.warm ?? .8) * 60); for (let w = warm; w > 0; w--) cur.frame(-w / 60, 1 / 60);
   },
   /** Draws frame f of the shot. */

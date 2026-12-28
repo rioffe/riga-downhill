@@ -9,7 +9,9 @@
     python3 trailer/make_trailer.py --stills              # just look at the shots first
     python3 trailer/make_trailer.py --shots 08,26b        # draw only these again and put the film back together
     python3 trailer/make_trailer.py --list-shots
-    python3 trailer/make_trailer.py --film winter         # the other film: sleds and New Year, 60 s (WINTER.md); takes the same options
+    python3 trailer/make_trailer.py --film winter         # the other films: sleds and New Year, 60 s (WINTER.md); they take the same options
+    python3 trailer/make_trailer.py --film bike           # bicycles, 90 s (BIKE.md)
+    python3 trailer/make_trailer.py --film ski            # cross-country skis, 91 s (SKI.md)
 
 It runs score.py, sounds.py and make.mjs, which can also be run one at a time. The film is 92 s, cut to its music. It is
 framed for 16:9, and most shots have a framing of their own for tall frames (see `tall` in film/shots.js). Needs numpy, FluidSynth, the MuseScore General SoundFont, ffmpeg, node, puppeteer and Chrome.
@@ -24,8 +26,8 @@ def die(msg): sys.exit(f'make_trailer: {msg}')
 def newer(out, *sources): return os.path.exists(out) and all(os.path.getmtime(out) >= os.path.getmtime(s) for s in sources)
 def shots(film='summer'):
     """[(id, start, end)], read from film/shots.js or film/winter.js"""
-    t = open(os.path.join(HERE, 'film', 'winter.js' if film == 'winter' else 'shots.js'), encoding='utf-8').read(); long = 1.6 if film == 'winter' else 2
-    return sorted([(i, float(a), float(b)) for i, a, b in re.findall(r"\{ id: '([^']+)', a: ([\d.]+), b: ([\d.]+)", t)] + [(i, float(a), float(a) + long) for i, a in re.findall(r"portrait\('([^']+)', ([\d.]+)", t)], key=lambda q: q[1])
+    t = open(os.path.join(HERE, 'film', 'shots.js' if film == 'summer' else film + '.js'), encoding='utf-8').read(); long = {'winter': 1.6, 'bike': 1.5, 'ski': 1.2}.get(film, 2)
+    return sorted([(i, float(a), float(b)) for i, a, b in re.findall(r"\{ id: '([^']+)', a: ([\d.]+), b: ([\d.]+)", t)] + [(i, float(a), float(b or float(a) + long)) for i, a, b in re.findall(r"(?:portrait|parade)\('([^']+)', ([\d.]+)(?:, ([\d.]+))?", t)], key=lambda q: q[1])
 
 def run(*cmd):
     """Runs one step, passing on what it says but for the missing favicon."""
@@ -36,7 +38,7 @@ def run(*cmd):
 
 def main():
     ap = argparse.ArgumentParser(description='Make the Riga Downhill trailer.', formatter_class=argparse.ArgumentDefaultsHelpFormatter)
-    ap.add_argument('--film', default='summer', choices=['summer', 'winter'], help='which film: karts (SCRIPT.md) or sleds and New Year (WINTER.md)')
+    ap.add_argument('--film', default='summer', choices=['summer', 'winter', 'bike', 'ski'], help='which film: karts (SCRIPT.md), sleds and New Year (WINTER.md), bicycles (BIKE.md) or skis (SKI.md)')
     ap.add_argument('--size', default='1080p', help='720p, 1080p, 1440p, 4k, portrait, square, ultrawide or WIDTHxHEIGHT, from 9:16 to 2.4:1')
     ap.add_argument('--fps', type=int, default=60, choices=[30, 60], help='frames per second')
     ap.add_argument('--lang', default='en', choices=['en', 'lv', 'ru'], help='language of the words')
@@ -48,7 +50,7 @@ def main():
     ap.add_argument('--stills', action='store_true', help='only a few frames of every shot, on contact sheets')
     ap.add_argument('--list-shots', action='store_true', help='list the shots and exit')
     ap.add_argument('--out', help='output file (default: work/riga-downhill-trailer-LANG.mp4, with the size and speed if not 1080p60)')
-    a = ap.parse_args(); film = shots(a.film); snow = a.film == 'winter'; WORK = os.path.join(HERE, 'work', *(['winter'] if snow else [])); long, name = (60, 'riga-downhill-winter-trailer') if snow else (92, 'riga-downhill-trailer')
+    a = ap.parse_args(); film = shots(a.film); first = a.film == 'summer'; WORK = os.path.join(HERE, 'work', *([] if first else [a.film])); long = {'summer': 92, 'winter': 60, 'bike': 90, 'ski': 91.2}[a.film]; name = 'riga-downhill-trailer' if first else f'riga-downhill-{a.film}-trailer'
     if a.list_shots:
         for i, s, e in film: print(f'  {i:<14} {int(s // 60)}:{s % 60:04.1f}  {e - s:.1f} s')
         return
@@ -76,7 +78,10 @@ def main():
             py = lambda f: os.path.join(HERE, f); score, mix = os.path.join(WORK, 'score.wav'), os.path.join(WORK, 'sound.wav')
             with open(os.path.join(WORK, 'sound.lock'), 'w') as lock:  # two films made at once share the sound: one makes it, the other waits
                 fcntl.flock(lock, fcntl.LOCK_EX)
-                if snow:
+                if a.film in ('bike', 'ski'):
+                    if not newer(mix, py('score_rides.py'), py('score_winter.py'), py('score.py'), py(a.film.upper() + '.md')): run(sys.executable, py('score_rides.py'), a.film)
+                    return
+                if a.film == 'winter':
                     if not newer(mix, py('score_winter.py'), py('score.py'), py('WINTER.md')): run(sys.executable, py('score_winter.py'))
                     return
                 if not newer(score, py('score.py'), py('SCRIPT.md')): run(sys.executable, py('score.py'))

@@ -42,9 +42,9 @@ export { FRIENDS }; // the ones who push, as in the game
 const hills = {};
 hill.all = () => Object.values(hills);
 /** light: {elev, sun: offset from the track's heading, colour, power}; each lighting is a world of its own. */
-export function hill(id, light = {}, winter = false) {
-  const key = id + JSON.stringify(light) + (winter ? 'winter' : ''); if (hills[key]) return here = hills[key];
-  seed(7); const h = HILLS.find(q => q.id === id), W = getWorld({ ...h, key, light, winter }), T = W.T;
+export function hill(id, light = {}, winter = false, course) { // course: 'bike' or 'ski', where the way goes up as well as down
+  const key = id + JSON.stringify(light) + (winter ? 'winter' : '') + (course || ''); if (hills[key]) return here = hills[key];
+  seed(7); const h = HILLS.find(q => q.id === id), W = getWorld({ ...h, key, light, winter, course }), T = W.T;
   if (light.colour) W.sun.color.set(light.colour); if (light.power) W.sun.intensity = light.power;
   const city = W.scene.children.find(o => o.renderOrder === -5), endYaw = T.headingAt(T.N - 1);
   const H = {
@@ -67,6 +67,7 @@ export function hill(id, light = {}, winter = false) {
 }
 
 // ---------------------------------------------------------------- sparks and dust
+/** When in the film the shot began. */ export const clock = { a: 0 };
 export const fx = new Particles(), trails = new Trails(); // (and what the runners of sleds leave)
 
 // ---------------------------------------------------------------- faces
@@ -90,7 +91,7 @@ const carts = new Map();
 export function kart(look, tag = '') {
   const key = JSON.stringify(look) + tag; if (!carts.has(key)) { seed(look.num || 5); carts.set(key, makeKart({ ...look, acts: true })); }
   const k = carts.get(key); k.group.visible = true; k.group.position.set(0, 0, 0); k.group.rotation.set(0, 0, 0); k.kid.group.visible = true; k.group.traverse(o => { if (o.userData.hid) { o.visible = true; o.userData.hid = false; } });
-  return { m: k, look, L: look.sled ? kartStats(look).L : { short: .95, medium: 1.15, long: 1.4 }[look.wb], r: look.sled ? kartStats(look).wheelR : { small: .07, medium: .09, large: .115 }[look.br], spin: 0, speed: 0, act: null, hold: null, dust: 1 };
+  return { m: k, look, L: look.sled || look.ride ? kartStats(look).L : { short: .95, medium: 1.15, long: 1.4 }[look.wb], r: look.sled || look.ride ? kartStats(look).wheelR : { small: .07, medium: .09, large: .115 }[look.br], spin: 0, speed: 0, act: null, hold: null, dust: 1, turnover: look.num || 0, ph: 0, rate: 1 };
 }
 export const hide = o => { o.visible = false; o.userData.hid = true; };
 /**
@@ -102,15 +103,17 @@ export function drive(H, k, t, dt) {
   const head = q => { const A = k.ride(q - e), B = k.ride(q + e); return Math.atan2((B.d - A.d) / (2 * e), Math.max(1, (B.s - A.s) / (2 * e))); };
   const course = H.yaw(R.s) + head(t), yaw = course + (R.yaw || 0), bend = (H.yaw(b.s) - H.yaw(a.s) + head(t + e) - head(t - e)) / Math.max(.02, Math.hypot(b.s - a.s, b.d - a.d));
   const speed = Math.hypot(ds, dd), p = H.at(R.s, R.d), L = k.L, fs = Math.sin(yaw), fc = Math.cos(yaw), g = (x, z) => H.floor(x, z, R.s);
-  const hF = g(p.x + fs * L / 2, p.z + fc * L / 2), hB = g(p.x - fs * L / 2, p.z - fc * L / 2), hL = g(p.x + fc * .4, p.z - fs * .4), hR = g(p.x - fc * .4, p.z + fs * .4);
-  const q = k.m.group; q.position.set(p.x, (hF + hB) / 2, p.z); q.rotation.set(Math.atan2(hB - hF, L) + (R.pitch || 0), yaw, Math.atan2(hL - hR, .8) + (R.roll || 0), 'YXZ');
+  const hF = g(p.x + fs * L / 2, p.z + fc * L / 2), hB = g(p.x - fs * L / 2, p.z - fc * L / 2), own = k.look.ride, w = own === 'ski' ? .13 : .4, hL = g(p.x + fc * w, p.z - fs * w), hR = g(p.x - fc * w, p.z + fs * w);
+  const q = k.m.group; q.position.set(p.x, (hF + hB) / 2, p.z); q.rotation.set(Math.atan2(hB - hF, L) + (R.pitch || 0), yaw, (own === 'bike' ? 0 : Math.atan2(hL - hR, w * 2)) + (R.roll || 0), 'YXZ');
   k.spin += speed * dt / k.r; k.speed = speed; k.s = R.s; k.d = R.d; k.yaw = yaw; k.R = R;
   const wob = (vnoise(t * 3.1 + (k.look.num || 0) * 9, 4) - .5) * .05 * Math.min(1, speed / 8);
-  k.del = R.del ?? clamp(-Math.atan(bend * L * 1.35) + wob, -.42, .42);
-  k.m.update(k.del, k.spin, { dt: dt * (R.quick || 1), t: t + (k.look.num || 0), speed, steer: R.steer, brake: !!R.brake, act: P => k.act?.(P, t), hold: k.hold });
+  if (own === 'bike' && R.go !== 0) k.turnover += speed * dt / (k.r * 48 / { short: 22, medium: 18, long: 15 }[k.look.wb]); // the pedals, as the chain has them
+  if (own === 'ski') k.turnover = Math.PI * (clock.a + t) / .6 * k.rate + k.ph; // a stride to every beat of the music
+  k.del = R.del ?? (own ? clamp(-Math.atan(bend * L / (own === 'ski' ? .7 : 1)), -.42, .42) : clamp(-Math.atan(bend * L * 1.35) + wob, -.42, .42));
+  k.m.update(k.del, k.spin, { dt: dt * (R.quick || 1), t: t + (k.look.num || 0), speed, steer: R.steer, brake: !!R.brake, act: P => k.act?.(P, t), hold: k.hold, ...(own && { turnover: k.turnover, effort: R.go ?? 1, free: k.free?.(t) }) });
   live(k, k.m.kid, t); q.updateMatrixWorld(true); // whichever wheel is lowest stands on the road
   const gap = settle(q, k.m.wheels, k.r, g);
-  if (!R.roll) { const l = k.m.wheels.map(w => { const c = w.getWorldPosition(V()); return c.y - k.r - H.floor(c.x, c.z, R.s); }); gaps.push(['wheel', Math.min(...l), Math.max(...l), gap, k.m.wheels.map(w => { const c = w.getWorldPosition(V()); return T.sample(c.x, c.z, Math.round(R.s / STEP), {}).d; }).concat(l.map(v => v * 1000), q.rotation.z)]); } if (dt > 0) (k.look.sled ? spray : kick)(H, k, dt, R.slide || 0);
+  if (!R.roll) { const l = k.m.wheels.map(w => { const c = w.getWorldPosition(V()); return c.y - k.r - H.floor(c.x, c.z, R.s); }); gaps.push(['wheel', Math.min(...l), Math.max(...l), gap, k.m.wheels.map(w => { const c = w.getWorldPosition(V()); return T.sample(c.x, c.z, Math.round(R.s / STEP), {}).d; }).concat(l.map(v => v * 1000), q.rotation.z)]); } if (dt > 0) (k.m.dig ? spray : own ? () => { } : kick)(H, k, dt, R.slide || 0);
 }
 /** Snow off runners and heels, grooves behind, and breath, as in the game. */
 function spray(H, k, dt, slide) {
@@ -136,7 +139,7 @@ function kick(H, k, dt, slide) {
 export const on = (k, x, y, z) => V(x, y, z).applyMatrix4(k.m.group.matrixWorld);
 /** Turns a rider's head towards a point (and the shoulders a little). */
 export function lookAt(k, P, target, amount = 1, most = 1.25) {
-  const h = on(k, 0, .8, -.1), a = Math.atan2(target.x - h.x, target.z - h.z) - k.m.group.rotation.y, y = clamp(Math.atan2(Math.sin(a), Math.cos(a)), -most, most);
+  const h = on(k, 0, k.m.tall ? 1.35 : .8, -.1), a = Math.atan2(target.x - h.x, target.z - h.z) - k.m.group.rotation.y, y = clamp(Math.atan2(Math.sin(a), Math.cos(a)), -most, most);
   P.look = lerp(P.look || 0, y * .78, amount); P.twist = lerp(P.twist || 0, y * .22, amount);
 }
 

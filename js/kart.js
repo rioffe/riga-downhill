@@ -6,6 +6,9 @@ import { tex, canvasTex, tiled, pbr } from './assets.js';
 import { makeDriver, hasDriver, buildOf, canWear } from './driver.js';
 import { headgear, star } from './hats.js';
 import { makeSled } from './sled.js';
+import { makeBike } from './bike.js';
+import { evenly } from './seat.js';
+import { makeSkis } from './ski.js';
 
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 const R = Math.random;
@@ -23,7 +26,7 @@ export function materials() {
     rope: std({ roughness: 1, map: canvasTex(32, 32, (g, w, h) => { g.fillStyle = '#c9b27c'; g.fillRect(0, 0, w, h); g.strokeStyle = '#7d6638'; g.lineWidth = 5; for (let i = -32; i < 64; i += 16) { g.beginPath(); g.moveTo(i, 32); g.lineTo(i + 32, 0); g.stroke(); } }, true) }),
     hessian: pbr('hessian_230', 2, 2, { side: THREE.DoubleSide }),
     denim: std({ map: tiled(tex.denim_fabric.diff, 3), normalMap: tiled(tex.denim_fabric.nor, 3), roughness: .95 }),
-    jeans: [0x9fb0d0, 0xe6ecf4, 0x5a5f70, 0xc2ab8c].map(color => std({ map: tiled(tex.denim_fabric.diff, 3), normalMap: tiled(tex.denim_fabric.nor, 3), color, roughness: .95, side: THREE.DoubleSide })), // indigo, washed, black, brown
+    jeans: [0x9fb0d0, 0xe6ecf4, 0x5a5f70, 0xc2ab8c].map(color => std({ map: tiled(tex.denim_fabric.diff, 3), normalMap: tiled(tex.denim_fabric.nor, 3), color, roughness: .95, side: THREE.DoubleSide })).map(m => Object.assign(m, { onBeforeCompile: evenly, customProgramCacheKey: () => 'denim' })), // indigo, washed, black, brown
     brick: pbr('red_brick_03', .5, .12),
     organic: std({ vertexColors: true, roughness: .58, envMapIntensity: 1.5 }),
     cloth: null,
@@ -349,9 +352,9 @@ export function pennant(c, mine, own) {
     const fp = flagG.attributes.position; for (let i = 0; i < fp.count; i++) { const z = flagBase[i * 3 + 2], q = -z / .24; fp.setX(i, Math.sin(q * 6 - t * (8 + sp * 14)) * .035 * q); fp.setY(i, flagBase[i * 3 + 1] - q * q * .09 * (1 - sp)); } fp.needsUpdate = true;
   } };
 }
-/** c: {a, b, stripe, num, wb, br, bl, hat, girl, seed, driver, sled} */
+/** c: {a, b, stripe, num, wb, br, bl, hat, girl, seed, driver, sled, ride: 'bike' or 'ski'} */
 export function makeKart(c) {
-  if (c.sled) return makeSled(c);
+  if (c.ride === 'bike') return makeBike(c); if (c.ride === 'ski') return makeSkis(c); if (c.sled) return makeSled(c);
   const m = materials(), st = kartStats(c), L = st.L, r = st.wheelR, group = new THREE.Group(), own = [], mine = x => (own.push(x), x);
   const lacquer = (map, o = {}) => mine(new THREE.MeshPhysicalMaterial({ map, normalMap: tex.plywood.nor, normalScale: new THREE.Vector2(.5, .5), roughness: .5, clearcoat: .45, clearcoatRoughness: .3, ...o }));
   const deckY = r + .075, len = L + .5, deckZ = .06, rearZ = -L / 2, frontZ = L / 2, zF = deckZ + len / 2, zB = deckZ - len / 2;

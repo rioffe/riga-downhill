@@ -95,6 +95,16 @@ const soften = c => { const q = new THREE.Color(c), h = {}; q.getHSL(h); return 
 /** The same from either end: a border, a row of stars, a border, then stripes. */
 const scarfPattern = (x, y) => { x = (x + 32) % 16; if (y < 3) return true; if (y === 4 || y === 24) return x % 2 === 0; if (y > 5 && y < 23) return star(x - 8, y - 14); return y > 25 && (y - 26) % 12 < 6; };
 
+/** The same scarf for a snowman: laid the same way round his neck and hung by the same rules. round(az, y): how far out the snow is; over: how far out the turns lie; up: how much higher they sit in front. */
+export function snowScarf({ group, neck, round, over, up, a, b }) {
+  const bones = ['Hips', 'Spine', 'Spine1', 'Spine2'].map(n => Object.assign(new THREE.Bone(), { name: n })), pts = new THREE.BufferGeometry(), n = 6; bones.forEach(o => group.add(o)); // (he bends nowhere, but the scarf wants to know)
+  pts.setAttribute('position', new THREE.Float32BufferAttribute(new Float32Array(n * 3), 3)); pts.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(new Uint16Array(n * 4).fill(3), 4)); pts.setAttribute('skinWeight', new THREE.Float32BufferAttribute(Array.from({ length: n * 4 }, (_, i) => i % 4 ? 0 : 1), 4));
+  const body = { geometry: pts, skeleton: new THREE.Skeleton(bones, bones.map(() => new THREE.Matrix4())), bindMatrix: new THREE.Matrix4() }, path = scarfPath({ J: { Neck: V(0, neck, 0) }, AX: 0, chest: round, lift: t => up * Math.max(0, Math.cos(t)), over, mesh: body, k: 1 });
+  const rows = Math.round((path.L - 2 * SCARF.fringe) / SCARF.row), p = soften(a), q = soften(b), wind = { value: .05 }; let scarf;
+  const drape = hangScarf({ path, geometry: scarfGeometry(path, false), material: yarn(SCARF.cols, rows, 6, (x, y) => scarfPattern(x, Math.min(y, rows - 1 - y)) ? p : q), mesh: body, k: 1, wind, own: [], add: (name, g, m) => { scarf = new THREE.Mesh(g, m); scarf.name = name; scarf.castShadow = scarf.receiveShadow = true; scarf.frustumCulled = false; group.add(scarf); return scarf; } });
+  drape(group); scarf.onBeforeRender = () => drape(group); return scarf;
+}
+
 /** Turns the odd triangle that faces inwards the right way round: it would catch the light like a chip in the cloth. */
 function outward(g) {
   const P = g.attributes.position, N = g.attributes.normal, ix = g.index.array, a = V(), b = V(), c = V(), n = V();
